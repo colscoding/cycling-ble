@@ -38,7 +38,7 @@ export function validateArtifact(artifact, version) {
     for (const required of ['dist/index.js', 'dist/index.d.ts', 'src/connect.ts']) {
         if (!paths.includes(required)) throw new Error(`Package is missing ${required}`);
     }
-    if (!/^sha512-/.test(artifact.integrity)) throw new Error('Package integrity is missing');
+    if (!artifact.integrity?.startsWith('sha512-')) throw new Error('Package integrity is missing');
 }
 
 export async function waitForPublication(

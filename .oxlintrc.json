@@ -1,13 +1,16 @@
 {
     "$schema": "./node_modules/oxlint/configuration_schema.json",
-    "plugins": ["typescript"],
+    "plugins": ["typescript", "unicorn", "oxc"],
     "categories": {
-        "correctness": "off"
+        "correctness": "error"
     },
     "env": {
         "builtin": true
     },
     "rules": {
+        // Each flagged copy is a deliberate snapshot: a listener added during
+        // delivery must not also receive the event being delivered.
+        "unicorn/no-useless-spread": "off",
         "for-direction": "error",
         "no-array-constructor": "error",
         "no-async-promise-executor": "error",

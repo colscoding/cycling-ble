@@ -88,7 +88,9 @@ describe('createReconnectionManager', () => {
             assert.equal(attempts, 1030);
             assert.equal(statuses.includes('failed'), false);
             assert.ok(
-                calls.info.filter((message) => message.includes('attempt')).every((message) => /in 0ms$/.test(message))
+                calls.info
+                    .filter((message) => message.includes('attempt'))
+                    .every((message) => message.endsWith('in 0ms'))
             );
         } finally {
             manager.markManualDisconnect();

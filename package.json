@@ -52,7 +52,7 @@
     "scripts": {
         "build": "tsc -p tsconfig.build.json",
         "typecheck": "tsc --noEmit",
-        "lint": "oxlint src test",
+        "lint": "oxlint src test scripts",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "test": "tsx --test \"test/**/*.test.ts\"",
