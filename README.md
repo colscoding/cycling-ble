@@ -448,7 +448,9 @@ The Release workflow is the only workflow, so nothing on GitHub checks pushes
 or pull requests. Instead, the `pre-push` hook in `.githooks/` runs
 `pnpm run check` before anything reaches `main`. It checks a clean export of
 the pushed commit, with dependencies installed from that commit's lockfile, so
-uncommitted files cannot affect the result. Run `pnpm run check` yourself
+uncommitted files cannot affect the result. Like the workflow, it uses the Node
+version in `.nvmrc`, switching to it through nvm when nvm is installed, and
+warns when it cannot. Run `pnpm run check` yourself
 before opening a pull request.
 
 ### Releases

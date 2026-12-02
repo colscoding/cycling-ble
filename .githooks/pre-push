@@ -38,8 +38,31 @@ git archive "$commit" | tar -xf - -C "$directory"
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 
-echo "pre-push: checking $summary before it reaches main"
 cd "$directory"
+
+# The Release workflow runs on the Node version in .nvmrc, but a shell's own
+# default may differ. Switch with nvm where it is installed; otherwise say so.
+node_version=$(cat .nvmrc)
+if [ "$(node --version 2>/dev/null)" != "v$node_version" ]; then
+    nvm_script=${NVM_DIR:-$HOME/.nvm}/nvm.sh
+    if [ -s "$nvm_script" ]; then
+        # nvm is not written for set -e or set -u.
+        set +eu
+        # shellcheck disable=SC1090
+        . "$nvm_script" --no-use
+        nvm use --silent "$node_version"
+        switched=$?
+        set -eu
+        if [ "$switched" -ne 0 ]; then
+            echo "pre-push: Node $node_version from .nvmrc is not installed; run nvm install $node_version" >&2
+            exit 1
+        fi
+    else
+        echo "pre-push: warning: Node $node_version from .nvmrc is not active, and nvm is not installed to switch" >&2
+    fi
+fi
+
+echo "pre-push: checking $summary on Node $(node --version) before it reaches main"
 if ! pnpm install --frozen-lockfile --prefer-offline || ! pnpm run check; then
     echo "pre-push: the check failed for $summary; nothing was pushed" >&2
     exit 1
