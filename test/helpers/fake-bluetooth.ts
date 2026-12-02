@@ -14,9 +14,12 @@ export class FakeCharacteristic {
     public notificationsStarted = false;
     public notificationsStopped = false;
     public value: DataView | undefined;
+    public readonly uuid: string;
     private listeners: Listener[] = [];
 
-    constructor(public readonly uuid: string) {}
+    constructor(uuid: string) {
+        this.uuid = uuid;
+    }
 
     async startNotifications(): Promise<FakeCharacteristic> {
         this.notificationsStarted = true;
@@ -49,10 +52,13 @@ export class FakeCharacteristic {
 }
 
 export class FakeService {
-    constructor(
-        public readonly uuid: string,
-        private readonly characteristics: Map<string, FakeCharacteristic>
-    ) {}
+    public readonly uuid: string;
+    private readonly characteristics: Map<string, FakeCharacteristic>;
+
+    constructor(uuid: string, characteristics: Map<string, FakeCharacteristic>) {
+        this.uuid = uuid;
+        this.characteristics = characteristics;
+    }
 
     async getCharacteristic(uuid: string): Promise<FakeCharacteristic> {
         const found = this.characteristics.get(uuid);
@@ -64,11 +70,13 @@ export class FakeService {
 export class FakeGattServer {
     public connected = false;
     public disconnectCalls = 0;
+    private readonly services: Map<string, FakeService>;
+    private readonly onDisconnected: () => void;
 
-    constructor(
-        private readonly services: Map<string, FakeService>,
-        private readonly onDisconnected: () => void
-    ) {}
+    constructor(services: Map<string, FakeService>, onDisconnected: () => void) {
+        this.services = services;
+        this.onDisconnected = onDisconnected;
+    }
 
     async connect(): Promise<FakeGattServer> {
         this.connected = true;
@@ -95,14 +103,16 @@ export class FakeGattServer {
 }
 
 export class FakeDevice {
+    public readonly id: string;
+    public readonly name: string | undefined;
+    public readonly services: Map<string, FakeService>;
     public readonly gatt: FakeGattServer;
     private listeners = new Map<string, Listener[]>();
 
-    constructor(
-        public readonly id: string,
-        public readonly name: string | undefined,
-        public readonly services: Map<string, FakeService>
-    ) {
+    constructor(id: string, name: string | undefined, services: Map<string, FakeService>) {
+        this.id = id;
+        this.name = name;
+        this.services = services;
         this.gatt = new FakeGattServer(services, () => this.fireDisconnected());
     }
 

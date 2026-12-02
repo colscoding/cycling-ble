@@ -4,6 +4,11 @@
         "lib": ["ES2022", "DOM", "DOM.Iterable"],
         "module": "NodeNext",
         "moduleResolution": "NodeNext",
+        // The tests run on Node, which strips types rather than compiling, so
+        // only syntax it can erase is allowed, and type-only imports must say
+        // so: Node cannot tell them apart from imports of values.
+        "erasableSyntaxOnly": true,
+        "verbatimModuleSyntax": true,
         "strict": true,
         "noEmit": true,
         "isolatedModules": true,

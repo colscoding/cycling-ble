@@ -433,7 +433,10 @@ Corepack 0.36.0 was verified with this toolchain; see its
 for other setups. pnpm can also be installed through its
 [documented alternatives](https://pnpm.io/installation).
 
-Tests use Node's built-in runner. `test/helpers/fake-bluetooth.ts` fakes the
+Tests use Node's built-in runner, and Node runs the TypeScript directly by
+stripping its types, so nothing compiles the tests. `test/helpers/resolve-ts.ts`
+points the sources' `.js` imports at the `.ts` files beside them, as `tsc`
+does. `test/helpers/fake-bluetooth.ts` fakes the
 small slice of Web Bluetooth the connect layer touches, so connection,
 reconnection, and teardown logic run without a browser or a sensor. Parser
 tests build packets byte by byte from the Bluetooth specifications. Coverage
