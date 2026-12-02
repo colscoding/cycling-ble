@@ -6,6 +6,22 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Editor hover documentation for `connectPower`, `connectHeartRate`, and
+  `connectCadence` says when the device chooser opens and how the functions
+  reject, and `connectCadence` warns that readings stop, rather than reach
+  0 rpm, when pedalling stops. Every exported interface now has a description.
+- The README tabulates what each `classifyBluetoothError` kind means and
+  whether retrying can help, names the mock sensor types, and brings the
+  release setup up to date with how releases are published.
+
+### Added
+
+- A pre-push hook, `.githooks/pre-push`, runs the full check on a clean export
+  of every commit pushed to `main`. Enable it once per clone with
+  `git config core.hooksPath .githooks`.
+
 ## [0.2.2] - 2026-11-23
 
 ### Fixed

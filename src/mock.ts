@@ -12,6 +12,7 @@ const DEFAULT_INTERVAL_MS = 1000;
 // Longer delays overflow the timer range in browsers and Node.
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
+/** Options shared by the `createMock*Sensor` factories. */
 export interface MockSensorOptions {
     /** Reported as `deviceName`. */
     deviceName?: string;
@@ -24,6 +25,10 @@ export interface MockSensorOptions {
     autoStart?: boolean;
 }
 
+/**
+ * A simulated {@link SensorConnection}, plus controls for driving it from a
+ * test or demo. Mocks have no `deviceId`.
+ */
 export interface MockSensorConnection extends SensorConnection {
     /**
      * Emit one reading now, stamped with the current time.

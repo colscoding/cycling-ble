@@ -42,6 +42,7 @@ export const initialCadenceState: CadenceState = Object.freeze({
     lastCrankTime: null,
 });
 
+/** What the stateful cadence parsers return: a value, and the state to keep. */
 export interface CadenceParseResult {
     /** Cadence in rpm, or null when a value cannot be derived from this sample. */
     rpm: number | null;

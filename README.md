@@ -272,8 +272,23 @@ try {
 }
 ```
 
-`kind` is one of `cancelled`, `unavailable`, `not-found`, `connection-failed`,
-`permission-denied`, `timeout`, `incompatible`, `unknown`.
+`kind` is the field to branch on; `title`, `message`, and `suggestions` are
+English copy you can show as-is or replace with your own. `canRetry` says
+whether repeating the same call could plausibly succeed:
+
+| `kind`              | Meaning                                                                                     | `canRetry` |
+| ------------------- | ------------------------------------------------------------------------------------------- | ---------- |
+| `cancelled`         | The user dismissed the device chooser; usually not worth showing                            | `true`     |
+| `unavailable`       | Unsupported browser, insecure context, adapter off, or no `getDevices()` for a saved device | `false`    |
+| `not-found`         | The chooser found no matching device, or a saved device is no longer permitted              | `true`     |
+| `connection-failed` | A device was chosen, but the GATT connection failed                                         | `true`     |
+| `permission-denied` | The browser or operating system refused access                                              | `true`     |
+| `timeout`           | The connection timed out or hit a network error                                             | `true`     |
+| `incompatible`      | The device lacks the service this sensor type needs                                         | `true`     |
+| `unknown`           | Nothing above matched; log the original error to find out more                              | `true`     |
+
+`sensorLabel` (default `'sensor'`) names the device in `message`, as in "Could
+not connect to the power meter."
 
 ### `cycling-ble/parsers`
 
@@ -323,7 +338,9 @@ Simulated sensors with the same shape as a real connection, for demos, UI work
 without hardware, and end-to-end tests:
 
 `createMockPowerSensor`, `createMockHeartRateSensor`, and
-`createMockCadenceSensor` each take `{ deviceName?, intervalMs?, autoStart? }`.
+`createMockCadenceSensor` each take `MockSensorOptions`,
+`{ deviceName?, intervalMs?, autoStart? }`, and return a `MockSensorConnection`:
+a `SensorConnection` with `emit()` and `simulateStatus()` added.
 `intervalMs` defaults to `1000` (must be a finite number from `0` through
 `2147483647`; invalid values throw `RangeError`) and `autoStart` defaults to
 `true`; the first generated
@@ -411,9 +428,11 @@ saying which model would genuinely help.
 
 ## Development
 
-For development, use the Node version in `.nvmrc` (currently 26.14.0) and the
-pnpm version pinned in `package.json` (currently 12.25.1). These are the versions
-used by the local checks, separate from the package's Node 22 runtime minimum.
+For development, use the Node version in `.nvmrc` and the pnpm version pinned
+by the `packageManager` field in `package.json`. `nvm use` and Corepack read
+those files, so the steps below pick the right versions without naming them.
+These are the versions the local checks and the Release workflow use, separate
+from the package's Node 22 runtime minimum.
 
 ```sh
 nvm use
@@ -459,8 +478,9 @@ The **Release** GitHub Actions workflow (`.github/workflows/release.yml`)
 publishes new versions. It runs only when started by hand from `main`: open
 Actions → Release → Run workflow, choose the semver increment (`patch`,
 `minor`, or `major`), and optionally tick dry run. First record the changes
-under `## [Unreleased]` in `CHANGELOG.md`; the workflow refuses to release an
-empty section. It then:
+under `## [Unreleased]` in `CHANGELOG.md` and push that to `main`: the workflow
+reads the changelog from GitHub and refuses to release an empty section. It
+then:
 
 1. sets `version` in `package.json` and moves the unreleased entries under the
    new version with today's date (UTC), updating the comparison links;
@@ -476,7 +496,9 @@ empty section. It then:
 
 A dry run performs steps 1–3, asks GitHub whether the push would be accepted,
 and stops without pushing or publishing. Either way, the run summary shows the
-version and its release notes.
+version and its release notes. After a real release, `main` on GitHub has a
+commit and tag that your clone lacks, so run `git pull --ff-only` before
+committing on top of it.
 
 The job that publishes installs no dependencies, and only it can request the
 OIDC token that npm accepts, so the development toolchain never runs with
@@ -485,20 +507,25 @@ publish rights. If publishing fails after the push, fix the cause and choose
 checks, skips npm when the version is already there, and then creates the
 GitHub release.
 
-One-time setup: on npmjs.com, as the package owner, open the package's
-Settings → Trusted publishing, choose GitHub Actions, and enter user
-`colscoding`, repository `cycling-ble`, workflow `release.yml`, and environment
-`npm`. GitHub stores no npm token. Restricting the `npm` environment to `main`
-in the repository's Settings → Environments, or adding a required reviewer,
-adds a further gate before publication. Once a release has gone through the
-workflow, the package settings can require two-factor authentication and
-disallow tokens; that also retires the local fallback below.
+One-time setup, already done for this repository and recorded here for a new
+owner or fork: on npmjs.com, as the package owner, open the package's Settings
+→ Trusted publishing, choose GitHub Actions, and enter user `colscoding`,
+repository `cycling-ble`, workflow `release.yml`, and environment `npm`. Tick
+**Allow npm publish** as well: without that permission the publish job fails
+with `E403 … OIDC permission denied`, even though npm accepted the workflow's
+identity. GitHub stores no npm token. The repository's `npm` environment
+(Settings → Environments) accepts deployments only from `main`; adding a
+required reviewer there would put a person between the checks and publication.
+Every release since 0.2.1 has gone through the workflow, so the package
+settings can require two-factor authentication and disallow tokens, which also
+retires the local fallback below.
 
 ### Local releases (fallback)
 
-Prefer the workflow: local releases have no provenance, and pnpm consumers with
-`trustPolicy: no-downgrade` refuse a release with weaker trust evidence than
-earlier ones.
+Use this only when the workflow cannot run. Every release since 0.2.1 carries
+provenance from trusted publishing, and a local release has none, so pnpm
+consumers with `trustPolicy: no-downgrade` refuse the version it publishes as a
+trust downgrade.
 
 Install development dependencies first. Update the version in `package.json`
 and the changelog, then commit the release changes. Set `NPM_TOKEN` in the

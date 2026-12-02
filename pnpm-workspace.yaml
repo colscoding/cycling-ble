@@ -1,9 +1,11 @@
-# Supply-chain policy, the same as the app that consumes this package. The
-# release runs this repo's dev tools on a machine holding the npm publish token,
-# so a hijacked release of any of them is a route to publishing as us.
+# Supply-chain policy. These dev tools run on the maintainer's machine and in
+# the Release workflow's prepare job, which pushes the release commit to main,
+# so a hijacked release of any of them is a route to shipping code as us. The
+# job that publishes to npm installs none of them.
 #
 # A version stays invisible to the resolver until it is 24 hours old, which is
-# usually long enough for a malicious release to be caught and pulled.
+# usually long enough for a malicious release to be caught and pulled. The app
+# that consumes this package waits the same 24 hours.
 minimumReleaseAge: 1440
 # Transitive dependencies come from the registry only: no git or tarball URLs.
 blockExoticSubdeps: true

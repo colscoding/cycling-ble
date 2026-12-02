@@ -384,6 +384,22 @@ const cscCadenceParser = (): ValueParser => {
  * a missing service or characteristic permits fallback to FTMS. Permission,
  * transport, and notification setup failures reject rather than fall back.
  * Either service can provide cadence alongside power when the device reports it.
+ * A power meter's cadence is a delta between crank samples, so it needs two
+ * of them after connecting or reconnecting.
+ *
+ * Opens the browser's device chooser, so call it from a user gesture such as a
+ * click, unless `options.previousDeviceId` names a saved device. Rejects when
+ * no connection is established, including a cancelled chooser; pass the error
+ * to `classifyBluetoothError` for copy to show. Invalid `options.reconnect`
+ * values reject with a `RangeError` before any device is requested. Automatic
+ * reconnection applies only once the returned promise has resolved.
+ *
+ * @example
+ * const connection = await connectPower();
+ * connection.addListener(({ power, cadence }) => {
+ *     if (power !== undefined) console.log(`${power} W`);
+ *     if (cadence !== undefined) console.log(`${cadence} rpm`);
+ * });
  */
 export function connectPower(options?: ConnectOptions): Promise<SensorConnection> {
     return connectSensor(
@@ -407,7 +423,12 @@ export function connectPower(options?: ConnectOptions): Promise<SensorConnection
     );
 }
 
-/** Connect to a heart rate monitor. */
+/**
+ * Connect to a heart rate monitor speaking the Heart Rate Service. Readings
+ * carry `heartRate` in beats per minute.
+ *
+ * Chooser, rejection, and reconnection behave as for `connectPower`.
+ */
 export function connectHeartRate(options?: ConnectOptions): Promise<SensorConnection> {
     return connectSensor(
         {
@@ -425,7 +446,18 @@ export function connectHeartRate(options?: ConnectOptions): Promise<SensorConnec
     );
 }
 
-/** Connect to a cadence sensor speaking Cycling Speed and Cadence. */
+/**
+ * Connect to a cadence sensor speaking Cycling Speed and Cadence. Readings
+ * carry `cadence` in rpm.
+ *
+ * The sensor reports cumulative crank counters, so cadence is a delta and the
+ * first notification after connecting or reconnecting yields no reading. When
+ * pedalling stops, most sensors repeat their last crank event, which leaves no
+ * delta: readings stop rather than arriving as 0 rpm. Treat cadence that has
+ * not updated for a few seconds as zero.
+ *
+ * Chooser, rejection, and reconnection behave as for `connectPower`.
+ */
 export function connectCadence(options?: ConnectOptions): Promise<SensorConnection> {
     return connectSensor(
         {

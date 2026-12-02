@@ -23,6 +23,7 @@ export type BluetoothErrorKind =
     | 'incompatible'
     | 'unknown';
 
+/** What {@link classifyBluetoothError} returns: a category plus English copy to show. */
 export interface BluetoothErrorInfo {
     /** Stable machine-readable category. Safe to branch on. */
     kind: BluetoothErrorKind;
@@ -36,6 +37,7 @@ export interface BluetoothErrorInfo {
     canRetry: boolean;
 }
 
+/** Options for {@link classifyBluetoothError}. */
 export interface ClassifyOptions {
     /** How to name the sensor in `message`. Defaults to `'sensor'`. */
     sensorLabel?: string;
