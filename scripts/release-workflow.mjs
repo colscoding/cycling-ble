@@ -3,10 +3,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { validateArtifact, verifyPublication } from './release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const registry = 'https://registry.npmjs.org/';
 const bumps = ['patch', 'minor', 'major'];
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -63,6 +64,53 @@ export function releaseNotes(changelog, version) {
     return sectionBody(changelog.slice(heading.index + heading[0].length)).trim() + '\n';
 }
 
+// Checks one entry of `npm pack --json` output: the right package and version,
+// the files a consumer needs, and nothing else, credentials least of all.
+export function validateArtifact(artifact, version) {
+    if (artifact.name !== 'cycling-ble' || artifact.version !== version) {
+        throw new Error('Packed package name or version does not match the release');
+    }
+    const paths = artifact.files.map((file) => file.path);
+    const allowed = /^(dist\/|src\/|package\.json$|README\.md$|LICENSE$)/;
+    if (
+        paths.some(
+            (path) =>
+                !allowed.test(path) ||
+                path.split('/').some((part) => part === '.npmrc' || part === '.env' || part.startsWith('.env.'))
+        )
+    ) {
+        throw new Error('Package contains unexpected files or credential files');
+    }
+    for (const required of ['dist/index.js', 'dist/index.d.ts', 'src/connect.ts']) {
+        if (!paths.includes(required)) throw new Error(`Package is missing ${required}`);
+    }
+    if (!artifact.integrity?.startsWith('sha512-')) throw new Error('Package integrity is missing');
+}
+
+// npm can take minutes to serve a version it has accepted. Until it does,
+// readIntegrity returns null, and the check is repeated.
+export async function waitForPublication(
+    readIntegrity,
+    expected,
+    { attempts = 41, intervalMs = 15000, onWait = () => {} } = {}
+) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+        const integrity = await readIntegrity();
+        if (integrity) {
+            if (integrity !== expected)
+                throw new Error('Registry integrity does not match the submitted artifact; do not republish');
+            return;
+        }
+        if (attempt < attempts - 1) {
+            onWait();
+            await delay(intervalMs);
+        }
+    }
+    throw new Error(
+        'npm accepted the release but it is still processing. Once npmjs.com lists the version, re-run the failed publish job; it does not publish again'
+    );
+}
+
 const read = (name) => readFileSync(join(root, name), 'utf8');
 const packageVersion = () => JSON.parse(read('package.json')).version;
 
@@ -88,16 +136,25 @@ const commands = {
     },
     // Waits until the registry serves the version in package.json with this tarball's integrity.
     async verify(tarball) {
+        const version = packageVersion();
         const integrity = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
-        try {
-            await verifyPublication(packageVersion(), integrity);
-        } catch (error) {
-            if (!/still processing/.test(error.message)) throw error;
-            throw new Error(
-                'npm accepted the release but it is still processing. Once npmjs.com lists the version, re-run the failed publish job; it does not publish again',
-                { cause: error }
-            );
-        }
+        await waitForPublication(
+            async () => {
+                const response = await fetch(`${registry}cycling-ble/${version}?release_check=${Date.now()}`, {
+                    signal: AbortSignal.timeout(15000),
+                });
+                if (response.status === 404) return null;
+                if (!response.ok) {
+                    throw new Error(
+                        `Registry verification returned HTTP ${response.status}; re-run the failed publish job later`
+                    );
+                }
+                return (await response.json()).dist?.integrity ?? null;
+            },
+            integrity,
+            { onWait: () => console.log('npm is still processing the release; checking again in 15 seconds...') }
+        );
+        console.log(`Published and verified cycling-ble@${version}.`);
     },
 };
 

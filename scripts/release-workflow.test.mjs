@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpManifest, nextVersion, releaseChangelog, releaseNotes } from './release-workflow.mjs';
+import {
+    bumpManifest,
+    nextVersion,
+    releaseChangelog,
+    releaseNotes,
+    validateArtifact,
+    waitForPublication,
+} from './release-workflow.mjs';
 
 const changelog = `# Changelog
 
@@ -60,4 +67,46 @@ test('the changelog refuses an empty, already released, or unlinked release', ()
     assert.throws(() => releaseChangelog(changelog, '0.1.9', '0.2.1', '2026-11-03'), /compare\/v0\.1\.9\.\.\.HEAD/);
     assert.throws(() => releaseChangelog('# Changelog\n', '0.2.0', '0.2.1', '2026-11-03'), /no "## \[Unreleased\]"/);
     assert.throws(() => releaseNotes(changelog, '0.9.0'), /no section for 0\.9\.0/);
+});
+
+const artifact = () => ({
+    name: 'cycling-ble',
+    version: '0.1.3',
+    integrity: 'sha512-example',
+    files: ['dist/index.js', 'dist/index.d.ts', 'src/connect.ts', 'README.md', 'LICENSE', 'package.json'].map(
+        (path) => ({ path })
+    ),
+});
+
+test('the packed package must be complete and match the release', () => {
+    assert.doesNotThrow(() => validateArtifact(artifact(), '0.1.3'));
+    assert.throws(() => validateArtifact(artifact(), '0.1.4'), /version/);
+    assert.throws(() => validateArtifact({ ...artifact(), files: [] }, '0.1.3'), /missing/);
+    assert.throws(() => validateArtifact({ ...artifact(), integrity: '' }, '0.1.3'), /integrity/);
+    assert.throws(() => validateArtifact({ ...artifact(), integrity: undefined }, '0.1.3'), /integrity/);
+});
+
+test('the packed package must not carry credentials or unexpected files', () => {
+    for (const path of ['.env', '.npmrc', 'src/.env.local', 'dist/.npmrc', 'scripts/release-workflow.mjs']) {
+        const unsafe = artifact();
+        unsafe.files.push({ path });
+        assert.throws(() => validateArtifact(unsafe, '0.1.3'), /unexpected files or credential files/);
+    }
+});
+
+test('publication verification waits for npm to process the release, and never accepts another tarball', async () => {
+    let reads = 0;
+    await waitForPublication(async () => (++reads === 3 ? 'sha512-expected' : null), 'sha512-expected', {
+        attempts: 3,
+        intervalMs: 0,
+    });
+    assert.equal(reads, 3);
+    await assert.rejects(
+        () => waitForPublication(async () => null, 'sha512-expected', { attempts: 1 }),
+        /still processing.*re-run the failed publish job/
+    );
+    await assert.rejects(
+        () => waitForPublication(async () => 'sha512-other', 'sha512-expected', { attempts: 1 }),
+        /does not match/
+    );
 });

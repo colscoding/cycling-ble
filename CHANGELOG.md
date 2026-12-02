@@ -22,6 +22,14 @@ All notable changes to this package are recorded here. The format follows
   of every commit pushed to `main`. Enable it once per clone with
   `git config core.hooksPath .githooks`.
 
+### Removed
+
+- The local release script and its `release`, `release:dry-run`, and
+  `release:verify` commands. The Release workflow is the only way to publish,
+  and `npm publish` in a clone now refuses with a pointer to it: a local
+  release carries no provenance, so pnpm consumers with
+  `trustPolicy: no-downgrade` would refuse it.
+
 ## [0.2.2] - 2026-11-23
 
 ### Fixed

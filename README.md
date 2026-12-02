@@ -517,46 +517,13 @@ identity. GitHub stores no npm token. The repository's `npm` environment
 (Settings → Environments) accepts deployments only from `main`; adding a
 required reviewer there would put a person between the checks and publication.
 Every release since 0.2.1 has gone through the workflow, so the package
-settings can require two-factor authentication and disallow tokens, which also
-retires the local fallback below.
+settings can require two-factor authentication and disallow tokens: nothing
+publishes with a token any more.
 
-### Local releases (fallback)
-
-Use this only when the workflow cannot run. Every release since 0.2.1 carries
-provenance from trusted publishing, and a local release has none, so pnpm
-consumers with `trustPolicy: no-downgrade` refuse the version it publishes as a
-trust downgrade.
-
-Install development dependencies first. Update the version in `package.json`
-and the changelog, then commit the release changes. Set `NPM_TOKEN` in the
-ignored `.env` file at the repository root. Both dry-run and publish modes
-contact npm and require a valid token; neither accepts an already-published
-version. The script also invokes `git`, `tar`, `npm`, and `pnpm`, which must be
-available on `PATH`.
-
-```sh
-pnpm run release:dry-run # validate the release without publishing
-pnpm run release         # validate, publish to npm, and verify its integrity
-pnpm run release:verify  # resume verification if npm is still processing
-```
-
-The release script requires a clean tracked working tree and runs the full
-check in a temporary export of the committed source, using the local
-`node_modules` through a symlink. It packs and inspects that same source, reads
-`.env` as data, and authenticates through a temporary npm configuration.
-The token is redacted from command output and kept out of Git
-and the package. An already-published version is refused. npm may take several
-minutes to process a new release. After `npm publish` succeeds, the script
-saves a credential-free receipt in ignored `.releases/` and checks the registry
-integrity. Verification
-allows up to 41 lookups separated by 15-second waits when the version is not
-yet visible. Use `release:verify` to resume without submitting again; it
-requires the receipt matching the version currently in `package.json` and
-does not require the token. If publication was interrupted before a receipt
-was written, inspect the registry before attempting another publication.
-
-Push the release commit and its matching `v*` tag to record the released source;
-tags do not trigger publication.
+The workflow is the only way to publish. `npm publish` in a clone stops at
+`prepublishOnly` and points here: a local release would carry no provenance,
+and pnpm consumers with `trustPolicy: no-downgrade` would refuse it as a trust
+downgrade.
 
 ## License
 

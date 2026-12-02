@@ -57,13 +57,10 @@
         "format:check": "prettier --check .",
         "test": "node --import ./test/helpers/resolve-ts.ts --test \"test/**/*.test.ts\"",
         "test:package": "node --test scripts/check-package.mjs",
-        "test:release": "node --test scripts/release.test.mjs scripts/release-workflow.test.mjs",
-        "release:dry-run": "node scripts/release.mjs --dry-run",
-        "release:verify": "node scripts/release.mjs --verify",
-        "release": "node scripts/release.mjs --publish",
+        "test:release": "node --test scripts/release-workflow.test.mjs",
         "test:coverage": "node --import ./test/helpers/resolve-ts.ts --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" --test-coverage-lines=98 --test-coverage-branches=95 --test-coverage-functions=90 \"test/**/*.test.ts\"",
         "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test:coverage && pnpm run test:release && pnpm run build && pnpm run test:package",
-        "prepublishOnly": "pnpm run check"
+        "prepublishOnly": "node -e \"console.error('Publish through the Release workflow; see Releases in the README.'); process.exit(1)\""
     },
     "devDependencies": {
         "@types/node": "^26.6.11",
