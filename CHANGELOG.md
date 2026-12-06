@@ -15,6 +15,10 @@ All notable changes to this package are recorded here. The format follows
 - The README tabulates what each `classifyBluetoothError` kind means and
   whether retrying can help, names the mock sensor types, and brings the
   release setup up to date with how releases are published.
+- The README, and editor hover documentation where it applies, now say that
+  subscribing the same function twice registers it once, and that reusing a
+  saved device in a later session also needs Chrome's persistent Bluetooth
+  permissions, which sit behind a flag of their own.
 
 ### Added
 

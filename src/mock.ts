@@ -34,7 +34,9 @@ export interface MockSensorConnection extends SensorConnection {
      * Emit one reading now, stamped with the current time.
      *
      * Pair with `autoStart: false` to drive the sensor yourself instead of
-     * waiting on generated values.
+     * waiting on generated values. Ignored while the simulated link is down
+     * and after `disconnect()`. Every listener runs before the first error a
+     * listener threw is rethrown, so a failing assertion fails the caller.
      */
     emit(fields: Omit<SensorReading, 'timestamp'>): void;
 

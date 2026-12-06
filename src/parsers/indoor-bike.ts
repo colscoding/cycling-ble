@@ -38,11 +38,11 @@ const FLAG_REMAINING_TIME = 1 << 12;
 /** Instantaneous cadence is a uint16 carrying 0.5 rpm per unit. */
 const CADENCE_RESOLUTION = 2;
 
-/** Decoded Indoor Bike Data. A field is null when absent or implausible. */
+/** Decoded Indoor Bike Data. A field is null when the packet omits it. */
 export interface IndoorBikeParseResult {
     /** Instantaneous power in watts. */
     powerW: number | null;
-    /** Instantaneous cadence in rpm. */
+    /** Instantaneous cadence in whole rpm. Also null at 300 rpm or more, as implausible. */
     cadenceRpm: number | null;
 }
 

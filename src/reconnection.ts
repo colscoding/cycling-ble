@@ -17,7 +17,10 @@ export interface ReconnectionManager {
     /** Record that the caller asked to disconnect: cancel any pending retry and stop reconnecting. */
     markManualDisconnect(): void;
     isManualDisconnect(): boolean;
-    /** Clear the attempt counter and the manual and gave-up flags. */
+    /**
+     * Clear the attempt counter and the manual and gave-up flags, and forget
+     * the active cycle, so that a drop reported from here on starts a new one.
+     */
     reset(): void;
 }
 

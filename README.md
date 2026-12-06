@@ -91,7 +91,8 @@ Connects to a Heart Rate Service (`0x180D`) monitor. Yields `heartRate`.
 
 Connects to a Cycling Speed and Cadence Service (`0x1816`) sensor. Yields
 `cadence`. CSC reports cumulative crank counters, so the first notification
-after connecting produces no reading — RPM only exists as a delta.
+after connecting or reconnecting produces no reading — RPM only exists as a
+delta.
 
 When pedalling stops, most sensors repeat their last crank event. That leaves
 no delta to compute, so **readings stop rather than arriving as `0 rpm`**. If
@@ -164,8 +165,11 @@ interface SensorConnection {
 }
 ```
 
-Both subscribe methods return an unsubscribe function. `disconnect()` is
-final for that connection object and is safe to call more than once.
+Both subscribe methods return an unsubscribe function. As with
+`addEventListener`, subscribing a function that is already subscribed adds
+nothing: it still runs once per event, and any of its unsubscribe functions
+removes it, so give separate subscribers separate functions. `disconnect()`
+is final for that connection object and is safe to call more than once.
 
 Notifications can arrive while connection setup is still completing or before
 you subscribe. The newest reading received before the first `addListener`
@@ -207,6 +211,9 @@ Persist `deviceId` and hand it back. Saved-device lookup depends on
 `navigator.bluetooth.getDevices()`, which the
 [implementation status](https://github.com/whatwg/bluetooth/blob/main/implementation-status.md#chrome)
 currently lists behind Chrome's experimental web platform features flag.
+Finding a device again in a later session also needs its permission to
+persist, and the same page lists persistent device permissions behind a
+separate flag, `chrome://flags/#enable-web-bluetooth-new-permissions-backend`.
 Support for the chooser does not imply support for saved-device lookup.
 
 The library never touches storage itself. Here are separate entry points for

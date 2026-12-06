@@ -153,7 +153,7 @@ export interface FakeBluetoothSetup {
     services: Record<string, Record<string, FakeCharacteristic>>;
     deviceId?: string;
     deviceName?: string | undefined;
-    /** Devices returned by getDevices(), for the previousDeviceId path. */
+    /** Whether getDevices() returns the device, for the previousDeviceId path. */
     permitted?: boolean;
     /** Make requestDevice reject, simulating a cancelled chooser. */
     rejectRequest?: Error;

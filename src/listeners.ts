@@ -5,7 +5,10 @@
  * than handled here: what to do with them depends on who triggered delivery.
  */
 export interface Listeners<T> {
-    /** Subscribe. Returns an unsubscribe function. */
+    /**
+     * Subscribe. Returns an unsubscribe function. A listener already present
+     * is not added twice, so any of its unsubscribe functions removes it.
+     */
     add(listener: (value: T) => void): () => void;
     /** Call every listener, then return whatever they threw, in order. */
     emit(value: T): unknown[];
@@ -22,7 +25,11 @@ export function createListeners<T>(): Listeners<T> {
         },
         emit(value) {
             const errors: unknown[] = [];
-            // Iterate a copy: a listener may unsubscribe itself mid-delivery.
+            // Iterate a snapshot. A Set's iterator also visits entries added
+            // during iteration, so a listener added mid-delivery would receive
+            // this value too, and one that unsubscribes and re-subscribes
+            // itself would run without end. One removed mid-delivery still
+            // receives this value.
             for (const listener of [...listeners]) {
                 try {
                     listener(value);

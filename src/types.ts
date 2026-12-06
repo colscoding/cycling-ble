@@ -36,12 +36,14 @@ export interface SensorConnection {
     readonly deviceName: string;
     /**
      * Subscribe; the first listener may receive a buffered reading synchronously.
-     * Returns an unsubscribe function.
+     * Returns an unsubscribe function. A function already subscribed is not
+     * added twice, so any of its unsubscribe functions removes it.
      */
     addListener(listener: ReadingListener): () => void;
     /**
      * Subscribe to future status changes; the initial connection is not replayed.
-     * Returns an unsubscribe function.
+     * Returns an unsubscribe function. As with `addListener`, a function already
+     * subscribed is not added twice.
      */
     onStatusChange(listener: StatusListener): () => void;
     /** Permanently disconnect this connection and stop reconnecting. Repeated calls are no-ops. */
