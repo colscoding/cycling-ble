@@ -69,6 +69,35 @@ describe('connectPower', () => {
         assert.equal(readings[0]!.cadence, 90, 'cadence rides along in the same frame');
     });
 
+    it('reads a trainer that exposes both services through Cycling Power alone', async () => {
+        // Many smart trainers expose both. The fallback tests above cannot
+        // tell which one wins, because each of their devices has only one.
+        const cp = new FakeCharacteristic(CYCLING_POWER_MEASUREMENT);
+        const ftms = new FakeCharacteristic(INDOOR_BIKE_DATA);
+        const fake = createFakeBluetooth({
+            services: {
+                [CYCLING_POWER]: { [CYCLING_POWER_MEASUREMENT]: cp },
+                [FITNESS_MACHINE]: { [INDOOR_BIKE_DATA]: ftms },
+            },
+        });
+        const conn = await connectPower({ bluetooth: fake.bluetooth });
+        try {
+            const readings: SensorReading[] = [];
+            conn.addListener((r) => readings.push(r));
+            ftms.emit(indoorBikePacket(90, 300));
+            cp.emit(powerPacket(250));
+
+            assert.equal(ftms.notificationsStarted, false, 'FTMS is never subscribed');
+            assert.equal(ftms.listenerCount, 0);
+            assert.deepEqual(
+                readings.map((r) => r.power),
+                [250]
+            );
+        } finally {
+            conn.disconnect();
+        }
+    });
+
     it("reports cadence from a power meter's crank data in the same frame as power", async () => {
         const fake = powerMeterSetup();
         const conn = await connectPower({ bluetooth: fake.bluetooth });
@@ -150,6 +179,30 @@ describe('connectPower', () => {
         char.emit(powerPacket(200));
 
         assert.equal(readings.length, 1, 'the second packet reaches nobody');
+    });
+
+    it('subscribes a function once however often it is added', async () => {
+        // As with addEventListener: adding the same function again does not
+        // double its deliveries, and either returned function removes it.
+        const fake = powerMeterSetup();
+        const conn = await connectPower({ bluetooth: fake.bluetooth });
+        const char = fake.characteristic(CYCLING_POWER, CYCLING_POWER_MEASUREMENT);
+        const readings: SensorReading[] = [];
+        const listener = (r: SensorReading): void => {
+            readings.push(r);
+        };
+
+        const unsubscribeFirst = conn.addListener(listener);
+        conn.addListener(listener);
+        char.emit(powerPacket(100));
+        unsubscribeFirst();
+        char.emit(powerPacket(200));
+
+        assert.deepEqual(
+            readings.map((r) => r.power),
+            [100]
+        );
+        conn.disconnect();
     });
 
     it('survives a malformed packet without calling listeners', async () => {

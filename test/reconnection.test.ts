@@ -269,6 +269,34 @@ describe('createReconnectionManager', () => {
         assert.deepEqual(statuses, ['disconnected', 'disconnected', 'reconnecting']);
     });
 
+    it('resolves rather than rejects when a status callback throws mid-cycle', async () => {
+        // connect.ts starts each cycle with `void handleDisconnect(...)`, so a
+        // rejection here would surface as an unhandled one. The error is logged
+        // instead, and the manager stays usable for the next drop.
+        const { logger, calls } = recordingLogger();
+        let thrown = false;
+        manager = createReconnectionManager({
+            sensorName: 'Test Sensor',
+            options: { maxAttempts: 3, baseDelayMs: 1 },
+            logger,
+            onStatusChange: (status) => {
+                if (status === 'reconnecting' && !thrown) {
+                    thrown = true;
+                    throw new Error('callback bug');
+                }
+            },
+        });
+
+        await manager.handleDisconnect(async () => {});
+        assert.ok(calls.error.some((message) => message.includes('reconnect failed')));
+
+        let reconnected = false;
+        await manager.handleDisconnect(async () => {
+            reconnected = true;
+        });
+        assert.equal(reconnected, true, 'a later drop starts a fresh cycle');
+    });
+
     it('keeps a replacement cycle intact when reset() and a new drop happen during connectFn', async () => {
         let calls = 0;
         let nestedCycle: Promise<void> | undefined;
