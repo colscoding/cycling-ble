@@ -2,8 +2,7 @@ node_modules/
 dist/
 *.tgz
 .DS_Store
+.env
 
 # The implementation plan is kept in the consuming project, not here.
 PLAN.md
-.env
-.releases/
