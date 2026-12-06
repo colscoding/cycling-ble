@@ -2,6 +2,7 @@ import type {
     BluetoothAdapter,
     ConnectOptions,
     ConnectionStatus,
+    Logger,
     ReadingListener,
     SensorConnection,
     SensorReading,
@@ -42,6 +43,11 @@ interface ServiceCandidate {
     serviceUuid: BluetoothServiceUUID;
     characteristicUuid: BluetoothCharacteristicUUID;
     createParser: () => ValueParser;
+    /**
+     * Rejects a device whose service is present but declares that it cannot
+     * provide these readings. Runs on every connection, reconnects included.
+     */
+    verify?: (service: BluetoothRemoteGATTService, logger: Logger) => Promise<void>;
 }
 
 interface SensorConfig {
@@ -230,6 +236,10 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
                     if (abandoned()) return;
                     const char = await service.getCharacteristic(candidate.characteristicUuid);
                     if (abandoned()) return;
+                    if (candidate.verify) {
+                        await candidate.verify(service, logger);
+                        if (abandoned()) return;
+                    }
                     selected = { characteristic: char, createParser: candidate.createParser };
                     break;
                 } catch (error) {
@@ -377,6 +387,38 @@ const cscCadenceParser = (): ValueParser => {
     };
 };
 
+/** CSC Feature bits 0 and 1: wheel and crank revolution data supported. */
+const CSC_FEATURE_WHEEL_DATA = 0x01;
+const CSC_FEATURE_CRANK_DATA = 0x02;
+
+/**
+ * Reject a sensor whose CSC Feature declares wheel data but no crank data. A
+ * speed-only sensor speaks the same service, so the chooser offers it, but it
+ * can never yield cadence.
+ *
+ * Anything less definite passes: a CSC Feature that is missing, unreadable,
+ * or declares neither. The spec makes it mandatory, but turning away a sensor
+ * that works would leave its rider nothing to try.
+ */
+async function rejectSpeedOnlySensor(service: BluetoothRemoteGATTService, logger: Logger): Promise<void> {
+    let features: DataView;
+    try {
+        const feature = await service.getCharacteristic('csc_feature');
+        features = await feature.readValue();
+    } catch (error) {
+        logger.debug('Could not read the CSC Feature; assuming the sensor reports cadence', error);
+        return;
+    }
+    // The field is a little-endian uint16, so both bits are in its first byte.
+    const bits = features.byteLength > 0 ? features.getUint8(0) : 0;
+    if ((bits & CSC_FEATURE_WHEEL_DATA) !== 0 && (bits & CSC_FEATURE_CRANK_DATA) === 0) {
+        throw new Error(
+            "The sensor's CSC Feature declares wheel revolution data but no crank revolution data: " +
+                'it measures speed, not cadence'
+        );
+    }
+}
+
 /**
  * Connect to a power source: a Cycling Power meter, or an FTMS smart trainer.
  *
@@ -456,6 +498,10 @@ export function connectHeartRate(options?: ConnectOptions): Promise<SensorConnec
  * delta: readings stop rather than arriving as 0 rpm. Treat cadence that has
  * not updated for a few seconds as zero.
  *
+ * Speed-only sensors use the same service, so the chooser offers them too.
+ * One whose CSC Feature declares wheel data but no crank data is rejected with
+ * an error that `classifyBluetoothError` classifies as `incompatible`.
+ *
  * Chooser, rejection, and reconnection behave as for `connectPower`.
  */
 export function connectCadence(options?: ConnectOptions): Promise<SensorConnection> {
@@ -466,6 +512,7 @@ export function connectCadence(options?: ConnectOptions): Promise<SensorConnecti
                     serviceUuid: 'cycling_speed_and_cadence',
                     characteristicUuid: 'csc_measurement',
                     createParser: cscCadenceParser,
+                    verify: rejectSpeedOnlySensor,
                 },
             ],
             defaultDeviceName: 'Cadence Sensor',

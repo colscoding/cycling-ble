@@ -19,6 +19,12 @@ All notable changes to this package are recorded here. The format follows
   subscribing the same function twice registers it once, and that reusing a
   saved device in a later session also needs Chrome's persistent Bluetooth
   permissions, which sit behind a flag of their own.
+- `connectCadence` rejects a sensor whose CSC Feature declares wheel data but
+  no crank data. The chooser offers such speed-only sensors too, and one used
+  to connect and then never yield a reading. `classifyBluetoothError`
+  classifies the rejection as `incompatible`, with copy that says the device
+  measures speed, not cadence. A sensor that declares neither, or whose CSC
+  Feature is missing or unreadable, connects as before.
 
 ### Added
 

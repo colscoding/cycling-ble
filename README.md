@@ -94,6 +94,13 @@ Connects to a Cycling Speed and Cadence Service (`0x1816`) sensor. Yields
 after connecting or reconnecting produces no reading — RPM only exists as a
 delta.
 
+The chooser also lists speed-only sensors, because they use the same service.
+`connectCadence` reads the sensor's CSC Feature and rejects one that declares
+wheel data but no crank data, with an error that
+[`classifyBluetoothError`](#classifybluetootherrorerror-options) classifies as
+`incompatible`. A sensor that declares neither, or whose CSC Feature is
+missing or unreadable, connects as before.
+
 When pedalling stops, most sensors repeat their last crank event. That leaves
 no delta to compute, so **readings stop rather than arriving as `0 rpm`**. If
 your UI shows cadence, treat a value that has not been updated for a few
@@ -291,7 +298,7 @@ whether repeating the same call could plausibly succeed:
 | `connection-failed` | A device was chosen, but the GATT connection failed                                         | `true`     |
 | `permission-denied` | The browser or operating system refused access                                              | `true`     |
 | `timeout`           | The connection timed out or hit a network error                                             | `true`     |
-| `incompatible`      | The device lacks the service this sensor type needs                                         | `true`     |
+| `incompatible`      | The device lacks the service this sensor type needs, or is speed-only for `connectCadence`  | `true`     |
 | `unknown`           | Nothing above matched; log the original error to find out more                              | `true`     |
 
 `sensorLabel` (default `'sensor'`) names the device in `message`, as in "Could

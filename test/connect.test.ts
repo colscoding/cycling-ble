@@ -11,6 +11,7 @@ import {
     indoorBikePacket,
     heartRatePacket,
     cscPacket,
+    cscFeature,
     captureReportedErrors,
     recordingLogger,
     waitFor,
@@ -595,6 +596,75 @@ describe('connectCadence', () => {
         // rejected by the 300 rpm ceiling anyway and hide a stale parser.
         char.emit(cscPacket(20, 2048 + 10 * 1024));
         assert.equal(readings.length, 1, 'the first sample after reconnect yields nothing');
+    });
+
+    describe('reading the CSC Feature', () => {
+        const CSC_FEATURE = 'csc_feature';
+
+        function sensorWithFeature(feature: DataView | 'unreadable' | 'missing') {
+            const chars: Record<string, FakeCharacteristic> = {
+                [CSC_MEASUREMENT]: new FakeCharacteristic(CSC_MEASUREMENT),
+            };
+            if (feature !== 'missing') {
+                const char = new FakeCharacteristic(CSC_FEATURE);
+                if (feature !== 'unreadable') char.readResult = feature;
+                chars[CSC_FEATURE] = char;
+            }
+            return createFakeBluetooth({ services: { [CSC]: chars } });
+        }
+
+        // A speed-only sensor speaks the same service, so the chooser offers
+        // it. Connected, it would never yield a reading.
+        for (const [bits, declares] of [
+            [0b001, 'wheel data only'],
+            [0b101, 'wheel data and multiple locations, but no crank data'],
+        ] as const) {
+            it(`rejects a sensor that declares ${declares}, as speed-only`, async () => {
+                const fake = sensorWithFeature(cscFeature(bits));
+                await assert.rejects(
+                    () => connectCadence({ bluetooth: fake.bluetooth }),
+                    (error) => {
+                        const info = classifyBluetoothError(error, { sensorLabel: 'cadence sensor' });
+                        assert.equal(info.kind, 'incompatible');
+                        assert.match(info.message, /speed/);
+                        return true;
+                    }
+                );
+                assert.equal(fake.characteristic(CSC, CSC_MEASUREMENT).notificationsStarted, false);
+                assert.equal(fake.device.gatt.connected, false, 'the link is closed again');
+                assert.equal(fake.device.listenerCountFor('gattserverdisconnected'), 0);
+            });
+        }
+
+        // Only a definite speed-only declaration rejects. Turning away a sensor
+        // that works would leave its rider nothing to try; letting through one
+        // that does not only keeps the old behaviour.
+        for (const [declares, feature] of [
+            ['crank data', cscFeature(0b010)],
+            ['wheel and crank data', cscFeature(0b011)],
+            ['neither, against the spec', cscFeature(0b000)],
+            ['nothing, in an empty value', new DataView(new ArrayBuffer(0))],
+            ['nothing readable', 'unreadable'],
+            ['nothing, lacking the characteristic', 'missing'],
+        ] as const) {
+            it(`yields cadence from a sensor that declares ${declares}`, async () => {
+                const fake = sensorWithFeature(feature);
+                const conn = await connectCadence({ bluetooth: fake.bluetooth });
+                try {
+                    const readings: SensorReading[] = [];
+                    conn.addListener((r) => readings.push(r));
+                    const char = fake.characteristic(CSC, CSC_MEASUREMENT);
+                    char.emit(cscPacket(10, 1024));
+                    char.emit(cscPacket(11, 2048));
+                    assert.deepEqual(
+                        readings.map((r) => r.cadence),
+                        [60]
+                    );
+                } finally {
+                    conn.disconnect();
+                }
+            });
+        }
     });
 });
 

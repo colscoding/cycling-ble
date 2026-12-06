@@ -14,11 +14,23 @@ export class FakeCharacteristic {
     public notificationsStarted = false;
     public notificationsStopped = false;
     public value: DataView | undefined;
+    /**
+     * What readValue() resolves with. Unset, it rejects, as for a
+     * characteristic that does not permit reads.
+     */
+    public readResult: DataView | undefined;
     public readonly uuid: string;
     private listeners: Listener[] = [];
 
     constructor(uuid: string) {
         this.uuid = uuid;
+    }
+
+    /** As in the Web Bluetooth spec, a read also fires characteristicvaluechanged. */
+    async readValue(): Promise<DataView> {
+        if (!this.readResult) throw new DOMException('GATT operation not permitted.', 'NotSupportedError');
+        this.emit(this.readResult);
+        return this.readResult;
     }
 
     async startNotifications(): Promise<FakeCharacteristic> {
@@ -285,6 +297,13 @@ export function cscPacket(revs: number, timeUnits: number): DataView {
     v.setUint8(0, 0x02);
     v.setUint16(1, revs, true);
     v.setUint16(3, timeUnits, true);
+    return v;
+}
+
+/** A CSC Feature value. Bit 0: wheel data; bit 1: crank data; bit 2: multiple locations. */
+export function cscFeature(bits: number): DataView {
+    const v = new DataView(new ArrayBuffer(2));
+    v.setUint16(0, bits, true);
     return v;
 }
 

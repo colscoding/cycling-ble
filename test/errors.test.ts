@@ -8,6 +8,11 @@ function named(name: string, message: string): Error {
     return e;
 }
 
+/** What connectCadence throws for a sensor that declares wheel data but no crank data. */
+const SPEED_ONLY =
+    "The sensor's CSC Feature declares wheel revolution data but no crank revolution data: " +
+    'it measures speed, not cadence';
+
 describe('classifyBluetoothError', () => {
     for (const [name, message, kind] of [
         ['SecurityError', 'GATT permission denied', 'permission-denied'],
@@ -90,6 +95,16 @@ describe('classifyBluetoothError', () => {
     it('classifies the connect layer own incompatible-device error', () => {
         const info = classifyBluetoothError(new Error('Power sensor exposes none of the expected BLE services'));
         assert.equal(info.kind, 'incompatible');
+    });
+
+    it('says why the connect layer rejects a speed-only sensor', () => {
+        // The device does speak the standard service, so the general advice
+        // about standard profiles and firmware would send someone the wrong way.
+        const info = classifyBluetoothError(new Error(SPEED_ONLY), { sensorLabel: 'cadence sensor' });
+        assert.equal(info.kind, 'incompatible');
+        assert.equal(info.canRetry, true, 'choosing another sensor can work');
+        assert.match(info.message, /speed/);
+        assert.doesNotMatch(info.suggestions.join(' '), /firmware|standard/i);
     });
 
     describe('NotFoundError, which browsers use for three different situations', () => {
@@ -228,6 +243,7 @@ describe('classifyBluetoothError', () => {
             named('SecurityError', 'permission denied'),
             named('NetworkError', 'timeout'),
             new Error('Service heart_rate not found'),
+            new Error(SPEED_ONLY),
             new Error('something else'),
         ];
         const kinds = new Set<string>();

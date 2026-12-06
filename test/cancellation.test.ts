@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectPower } from '../src/connect.js';
+import { connectCadence, connectPower } from '../src/connect.js';
 import type { ConnectionStatus, SensorReading } from '../src/types.js';
-import { createFakeBluetooth, FakeCharacteristic, powerPacket, waitFor } from './helpers/fake-bluetooth.js';
+import { createFakeBluetooth, cscFeature, FakeCharacteristic, powerPacket, waitFor } from './helpers/fake-bluetooth.js';
 
 function setup() {
     const char = new FakeCharacteristic('cycling_power_measurement');
@@ -70,6 +70,44 @@ describe('cancelling asynchronous setup', () => {
             });
         }
     }
+
+    it('stops after a disconnect during the CSC Feature read', async () => {
+        // connectCadence reads the sensor's features between finding its
+        // measurement characteristic and subscribing to it.
+        const measurement = new FakeCharacteristic('csc_measurement');
+        const feature = new FakeCharacteristic('csc_feature');
+        feature.readResult = cscFeature(0b010);
+        const fake = createFakeBluetooth({
+            services: { cycling_speed_and_cadence: { csc_measurement: measurement, csc_feature: feature } },
+        });
+        const conn = await connectCadence({ bluetooth: fake.bluetooth, reconnect: { baseDelayMs: 1 } });
+        const held = gate();
+        const statuses: ConnectionStatus[] = [];
+        conn.onStatusChange((status) => statuses.push(status));
+        let reads = 0;
+        const read = feature.readValue.bind(feature);
+        feature.readValue = async () => {
+            reads++;
+            await held.promise;
+            return read();
+        };
+
+        try {
+            fake.device.dropConnection();
+            await waitFor(() => reads === 1, 1000, 'the CSC Feature read');
+            conn.disconnect();
+            held.release();
+            await flush();
+
+            assert.deepEqual(statuses, ['disconnected', 'reconnecting', 'disconnected']);
+            assert.equal(fake.device.gatt.connected, false);
+            assert.equal(measurement.listenerCount, 0, 'nothing is attached after disconnect()');
+        } finally {
+            conn.disconnect();
+            held.release();
+            await flush();
+        }
+    });
 
     for (const rejects of [false, true]) {
         it(`keeps a replacement connection alive when an old attempt ${rejects ? 'rejects' : 'resolves'}`, async () => {

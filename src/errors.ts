@@ -10,7 +10,8 @@
  * - `connection-failed` — a device was chosen but the GATT connection failed.
  * - `permission-denied` — the browser or OS refused access.
  * - `timeout` — the connection attempt timed out or hit a network error.
- * - `incompatible` — the device lacks the service this sensor type needs.
+ * - `incompatible` — the device lacks the service this sensor type needs, or,
+ *   asked for cadence, declares that it measures speed only.
  * - `unknown` — none of the above matched.
  */
 export type BluetoothErrorKind =
@@ -117,6 +118,20 @@ export function classifyBluetoothError(error: unknown, options: ClassifyOptions 
                 'Move closer to the sensor',
                 'Power cycle the sensor and try again',
                 'Check for interference from other wireless devices',
+            ],
+            canRetry: true,
+        };
+    }
+
+    if (text.includes('no crank revolution data')) {
+        // Thrown by connectCadence for a sensor that declares speed data only.
+        return {
+            kind: 'incompatible',
+            title: 'Speed-only sensor',
+            message: 'That device measures speed, not cadence.',
+            suggestions: [
+                'Choose a cadence sensor, or a combined speed and cadence sensor',
+                'If the sensor can also measure cadence, switch it to cadence mode as its manual describes',
             ],
             canRetry: true,
         };
