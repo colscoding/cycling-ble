@@ -6,6 +6,14 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `classifyBluetoothError` gives its own copy to Chrome's rejection of a device
+  chooser requested without a user gesture, such as a tap or click. The kind
+  stays `permission-denied`, but the copy asks for a tap or click instead of
+  suggesting a change to permission settings, since the same call made from a
+  tap or click succeeds.
+
 ### Changed
 
 - Editor hover documentation for `connectPower`, `connectHeartRate`, and

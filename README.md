@@ -296,7 +296,7 @@ whether repeating the same call could plausibly succeed:
 | `unavailable`       | Unsupported browser, insecure context, adapter off, or no `getDevices()` for a saved device | `false`    |
 | `not-found`         | The chooser found no matching device, or a saved device is no longer permitted              | `true`     |
 | `connection-failed` | A device was chosen, but the GATT connection failed                                         | `true`     |
-| `permission-denied` | The browser or operating system refused access                                              | `true`     |
+| `permission-denied` | The browser or OS refused access, or the chooser was requested without a user gesture       | `true`     |
 | `timeout`           | The connection timed out or hit a network error                                             | `true`     |
 | `incompatible`      | The device lacks the service this sensor type needs, or is speed-only for `connectCadence`  | `true`     |
 | `unknown`           | Nothing above matched; log the original error to find out more                              | `true`     |

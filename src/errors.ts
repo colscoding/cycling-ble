@@ -8,7 +8,8 @@
  * - `not-found` — the chooser found no matching device, or a saved
  *   `previousDeviceId` is no longer among the permitted devices.
  * - `connection-failed` — a device was chosen but the GATT connection failed.
- * - `permission-denied` — the browser or OS refused access.
+ * - `permission-denied` — the browser or OS refused access, or the device
+ *   chooser was requested without a user gesture, such as a tap or click.
  * - `timeout` — the connection attempt timed out or hit a network error.
  * - `incompatible` — the device lacks the service this sensor type needs, or,
  *   asked for cadence, declares that it measures speed only.
@@ -79,6 +80,19 @@ export function classifyBluetoothError(error: unknown, options: ClassifyOptions 
             title: 'Connection cancelled',
             message: `Pairing with the ${label} was cancelled.`,
             suggestions: [],
+            canRetry: true,
+        };
+    }
+
+    if (text.includes('user gesture')) {
+        // Chrome's SecurityError when requestDevice() runs outside a tap or
+        // click. Its name and wording match the permission branch below, but
+        // no setting is wrong: the same call made from a tap or click succeeds.
+        return {
+            kind: 'permission-denied',
+            title: 'Tap or click to connect',
+            message: 'The browser shows nearby sensors only after a tap or click.',
+            suggestions: ['Tap or click the connect button again'],
             canRetry: true,
         };
     }

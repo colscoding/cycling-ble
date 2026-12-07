@@ -13,6 +13,9 @@ const SPEED_ONLY =
     "The sensor's CSC Feature declares wheel revolution data but no crank revolution data: " +
     'it measures speed, not cadence';
 
+/** What Chrome rejects requestDevice() with, as a SecurityError, outside a tap or click. */
+const NO_GESTURE = 'Must be handling a user gesture to show a permission request.';
+
 describe('classifyBluetoothError', () => {
     for (const [name, message, kind] of [
         ['SecurityError', 'GATT permission denied', 'permission-denied'],
@@ -105,6 +108,23 @@ describe('classifyBluetoothError', () => {
         assert.equal(info.canRetry, true, 'choosing another sensor can work');
         assert.match(info.message, /speed/);
         assert.doesNotMatch(info.suggestions.join(' '), /firmware|standard/i);
+    });
+
+    describe('SecurityError, which Chrome also uses for a chooser requested without a tap or click', () => {
+        it('asks for a tap or click rather than a change of settings', () => {
+            // No setting is wrong: the same call made from a tap or click succeeds.
+            const info = classifyBluetoothError(named('SecurityError', NO_GESTURE));
+            assert.equal(info.kind, 'permission-denied', 'callers branching on kind need no new case');
+            assert.equal(info.canRetry, true, 'a "Try again" button is itself a click');
+            assert.match(info.message, /tap or click/);
+            assert.doesNotMatch(info.suggestions.join(' '), /settings/i);
+        });
+
+        it('keeps the advice about settings when access was refused', () => {
+            const info = classifyBluetoothError(named('SecurityError', 'permission denied'));
+            assert.equal(info.kind, 'permission-denied');
+            assert.match(info.suggestions.join(' '), /settings/);
+        });
     });
 
     describe('NotFoundError, which browsers use for three different situations', () => {
@@ -241,6 +261,7 @@ describe('classifyBluetoothError', () => {
             new Error('No devices found'),
             new Error('GATT operation failed'),
             named('SecurityError', 'permission denied'),
+            named('SecurityError', NO_GESTURE),
             named('NetworkError', 'timeout'),
             new Error('Service heart_rate not found'),
             new Error(SPEED_ONLY),
