@@ -6,6 +6,8 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-07
+
 ### Fixed
 
 - `classifyBluetoothError` gives its own copy to Chrome's rejection of a device
@@ -233,7 +235,8 @@ All notable changes to this package are recorded here. The format follows
 
 First release.
 
-[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/colscoding/cycling-ble/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/colscoding/cycling-ble/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/colscoding/cycling-ble/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/colscoding/cycling-ble/compare/v0.1.4...v0.2.0
