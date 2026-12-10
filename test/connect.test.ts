@@ -408,6 +408,35 @@ describe('connectPower', () => {
         assert.equal(fake.requestDeviceCalls.length, 0, 'no chooser prompt');
     });
 
+    it('reuses the saved device, not the first one in the permitted list', async () => {
+        // A rider with a heart-rate strap and a power meter has both permitted.
+        const strap = createFakeBluetooth({
+            deviceId: 'strap-1',
+            deviceName: 'Strap',
+            permitted: true,
+            services: {
+                [HEART_RATE]: { [HEART_RATE_MEASUREMENT]: new FakeCharacteristic(HEART_RATE_MEASUREMENT) },
+            },
+        });
+        const meter = createFakeBluetooth({
+            deviceId: 'saved-1',
+            deviceName: 'Saved Meter',
+            permitted: true,
+            services: {
+                [CYCLING_POWER]: { [CYCLING_POWER_MEASUREMENT]: new FakeCharacteristic(CYCLING_POWER_MEASUREMENT) },
+            },
+        });
+        const bluetooth: BluetoothAdapter = {
+            requestDevice: meter.bluetooth.requestDevice,
+            getDevices: async () => [strap.device, meter.device],
+        };
+
+        const conn = await connectPower({ bluetooth, previousDeviceId: 'saved-1' });
+
+        assert.equal(conn.deviceId, 'saved-1');
+        assert.equal(conn.deviceName, 'Saved Meter');
+    });
+
     it('rejects rather than prompting when a saved device is gone', async () => {
         const fake = createFakeBluetooth({
             deviceId: 'saved-1',

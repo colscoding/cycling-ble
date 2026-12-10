@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyBluetoothError } from '../src/errors.js';
+import { classifyBluetoothError, type BluetoothErrorKind } from '../src/errors.js';
 
 function named(name: string, message: string): Error {
     const e = new Error(message);
@@ -277,5 +277,38 @@ describe('classifyBluetoothError', () => {
             assert.equal(info.suggestions.length === 0, info.kind === 'cancelled', `${info.kind} suggestions`);
         }
         assert.equal(kinds.size, 8, 'the samples cover every kind');
+    });
+
+    it('says whether retrying can help, as the README table gives it for each kind', () => {
+        const readmeCanRetry: Record<BluetoothErrorKind, boolean> = {
+            cancelled: true,
+            unavailable: false,
+            'not-found': true,
+            'connection-failed': true,
+            'permission-denied': true,
+            timeout: true,
+            incompatible: true,
+            unknown: true,
+        };
+        // One error per branch: permission-denied and incompatible have two each.
+        const samples = [
+            new Error('User cancelled the requestDevice() chooser.'),
+            named('SecurityError', NO_GESTURE),
+            named('SecurityError', 'permission denied'),
+            named('NetworkError', 'timeout'),
+            new Error(SPEED_ONLY),
+            new Error('Service heart_rate not found'),
+            new Error('Bluetooth adapter not available'),
+            new Error('No devices found'),
+            new Error('GATT operation failed'),
+            new Error('something else'),
+        ];
+        const titles = new Set<string>();
+        for (const error of samples) {
+            const info = classifyBluetoothError(error);
+            titles.add(info.title);
+            assert.equal(info.canRetry, readmeCanRetry[info.kind], `${info.kind} (${info.title})`);
+        }
+        assert.equal(titles.size, samples.length, 'each sample reaches a different branch');
     });
 });

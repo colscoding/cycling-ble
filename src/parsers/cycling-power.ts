@@ -28,6 +28,7 @@ const OPTIONAL_FIELDS = [
  * when the packet carries none.
  */
 function walkOptionalFields(value: DataView): number | null {
+    requireLength(value, 2); // the flags, which every other length depends on
     const flags = value.getUint16(0, true);
     let length = 4;
     let crankOffset: number | null = null;

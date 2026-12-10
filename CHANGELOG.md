@@ -6,6 +6,15 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Every parser rejects a short packet through its own length check, so the
+  `RangeError` always reads "BLE packet requires N bytes, received M". A
+  packet too short to hold its flags, and Indoor Bike Data cut off inside its
+  cadence or power field, used to fail on the read past the end instead, with
+  "Offset is outside the bounds of the DataView". Which packets are rejected,
+  and the values decoded from the rest, are unchanged.
+
 ## [0.2.3] - 2026-12-07
 
 ### Fixed

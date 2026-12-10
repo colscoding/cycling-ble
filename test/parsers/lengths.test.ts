@@ -8,6 +8,26 @@ import {
     parsePowerMeasurement,
 } from '../../src/parsers/index.js';
 
+/**
+ * Assert that `parse` rejects `view` through the parsers' own length check.
+ * Reading past the end of a DataView throws a RangeError too, so the type alone
+ * would pass a parser whose check is missing or counts too few bytes.
+ */
+function assertTooShort(parse: () => unknown, length: number, context: string): void {
+    assert.throws(
+        parse,
+        (error: unknown) => {
+            assert.ok(error instanceof RangeError, `${context}: a RangeError`);
+            const match = /^BLE packet requires (\d+) bytes, received (\d+)$/.exec(error.message);
+            assert.ok(match, `${context}: the length check, not "${error.message}"`);
+            assert.equal(Number(match[2]), length, `${context}: reports the bytes received`);
+            assert.ok(Number(match[1]) > length, `${context}: asks for more than it got`);
+            return true;
+        },
+        context
+    );
+}
+
 // Payload fragments follow the Bluetooth characteristic layouts. Generate every
 // subset, then cut each complete packet at every byte boundary. No parser flag
 // constants or length calculations are imported into the fixtures.
@@ -28,9 +48,9 @@ function checkSubsets(
         const buffer = Uint8Array.from([0xff, ...bytes, 0xff]).buffer;
         assert.doesNotThrow(() => parse(new DataView(buffer, 1, bytes.length)));
         for (let length = 0; length < bytes.length; length++) {
-            assert.throws(
+            assertTooShort(
                 () => parse(new DataView(buffer, 1, length)),
-                RangeError,
+                length,
                 `subset ${subset}, truncated to ${length}/${bytes.length} bytes`
             );
         }

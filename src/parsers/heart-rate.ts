@@ -18,6 +18,7 @@ const FLAG_RR_INTERVALS = 0x10;
  * @throws {RangeError} When a declared field or RR interval is truncated.
  */
 export function parseHeartRateMeasurement(value: DataView): number {
+    requireLength(value, 1); // the flags, which every other length depends on
     const flags = value.getUint8(0);
     let length = flags & FLAG_UINT16_FORMAT ? 3 : 2;
     if (flags & FLAG_ENERGY_EXPENDED) length += 2;

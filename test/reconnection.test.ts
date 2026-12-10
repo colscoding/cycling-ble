@@ -318,6 +318,67 @@ describe('createReconnectionManager', () => {
         assert.deepEqual(statuses, ['disconnected', 'reconnecting', 'disconnected', 'reconnecting']);
     });
 
+    // connect() calls reset() when an attempt succeeds, and the link can drop
+    // again while 'connected' is still being delivered. The replaced cycle then
+    // finishes while its replacement is already under way.
+
+    it('leaves the replacement cycle its own attempt budget when the replaced attempt succeeds late', async () => {
+        manager = createReconnectionManager({
+            sensorName: 'Test Sensor',
+            options: { maxAttempts: 2, baseDelayMs: 2 },
+            onStatusChange: (status) => statuses.push(status),
+        });
+        let replacementCalls = 0;
+        let replacement: Promise<void> | undefined;
+
+        await manager.handleDisconnect(async () => {
+            manager.reset();
+            replacement = manager.handleDisconnect(async () => {
+                replacementCalls++;
+                throw new Error('still out of range');
+            });
+        });
+        await replacement;
+
+        assert.equal(replacementCalls, 2, 'maxAttempts attempts, not a refilled budget');
+        assert.deepEqual(statuses, [
+            'disconnected',
+            'reconnecting',
+            'disconnected',
+            'reconnecting',
+            'reconnecting',
+            'failed',
+        ]);
+    });
+
+    it('still ignores a repeated drop report for the replacement cycle after the replaced one ends', async () => {
+        manager = createReconnectionManager({
+            sensorName: 'Test Sensor',
+            options: { maxAttempts: 2, baseDelayMs: 2 },
+            onStatusChange: (status) => statuses.push(status),
+        });
+        let release = (): void => {};
+        const replacementAttempt = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let replacement: Promise<void> | undefined;
+        let duplicateCalls = 0;
+
+        await manager.handleDisconnect(async () => {
+            manager.reset();
+            replacement = manager.handleDisconnect(() => replacementAttempt);
+        });
+        // The browser reports the replacement's drop a second time.
+        await manager.handleDisconnect(async () => {
+            duplicateCalls++;
+        });
+
+        assert.equal(duplicateCalls, 0, 'no second chain racing the replacement');
+        assert.deepEqual(statuses, ['disconnected', 'reconnecting', 'disconnected', 'reconnecting']);
+        release();
+        await replacement;
+    });
+
     it('reset clears the manual flag', async () => {
         const m = make();
         m.markManualDisconnect();

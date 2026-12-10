@@ -51,25 +51,25 @@ export interface IndoorBikeParseResult {
  *
  * The uint16 flags field declares which optional fields follow, in a fixed
  * order. Fields we do not use still have to be walked past to find the ones we
- * do, so every skip below is load-bearing.
+ * do, so every skip below is load-bearing. The walk only records where the two
+ * decoded fields sit: nothing is read until the whole length is checked.
  *
  * @throws {RangeError} When the flags announce a field the packet is too short
  * to hold.
  */
 export function parseIndoorBikeData(value: DataView): IndoorBikeParseResult {
+    requireLength(value, 2); // the flags, which every other length depends on
     const flags = value.getUint16(0, true);
     let offset = 2;
 
-    let cadenceRpm: number | null = null;
-    let powerW: number | null = null;
+    let cadenceOffset: number | null = null;
+    let powerOffset: number | null = null;
 
     if (!(flags & FLAG_MORE_DATA)) offset += 2; // instantaneous speed
     if (flags & FLAG_AVG_SPEED) offset += 2;
 
     if (flags & FLAG_INST_CADENCE) {
-        // Unsigned, so only the ceiling needs checking.
-        const raw = Math.round(value.getUint16(offset, true) / CADENCE_RESOLUTION);
-        cadenceRpm = raw < MAX_CADENCE_RPM ? raw : null;
+        cadenceOffset = offset;
         offset += 2;
     }
 
@@ -78,7 +78,7 @@ export function parseIndoorBikeData(value: DataView): IndoorBikeParseResult {
     if (flags & FLAG_RESISTANCE) offset += 2;
 
     if (flags & FLAG_INST_POWER) {
-        powerW = value.getInt16(offset, true);
+        powerOffset = offset;
         offset += 2;
     }
 
@@ -89,6 +89,14 @@ export function parseIndoorBikeData(value: DataView): IndoorBikeParseResult {
     if (flags & FLAG_ELAPSED_TIME) offset += 2;
     if (flags & FLAG_REMAINING_TIME) offset += 2;
     requireLength(value, offset);
+
+    let cadenceRpm: number | null = null;
+    if (cadenceOffset !== null) {
+        // Unsigned, so only the ceiling needs checking.
+        const raw = Math.round(value.getUint16(cadenceOffset, true) / CADENCE_RESOLUTION);
+        cadenceRpm = raw < MAX_CADENCE_RPM ? raw : null;
+    }
+    const powerW = powerOffset === null ? null : value.getInt16(powerOffset, true);
 
     return { powerW, cadenceRpm };
 }

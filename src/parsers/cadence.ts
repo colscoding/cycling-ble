@@ -67,6 +67,7 @@ export interface CadenceParseResult {
  * announce. That is a malformed packet, not an unusable sample.
  */
 export function parseCadenceMeasurement(value: DataView, state: CadenceState): CadenceParseResult {
+    requireLength(value, 1); // the flags, which every other length depends on
     const flags = value.getUint8(0);
     const offset = flags & FLAG_WHEEL_DATA ? 7 : 1;
     requireLength(value, offset + (flags & FLAG_CRANK_DATA ? 4 : 0));
