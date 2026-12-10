@@ -228,6 +228,8 @@ describe('classifyBluetoothError', () => {
 
     it('treats null, null-prototype, and non-stringifiable objects safely', () => {
         assert.equal(classifyBluetoothError(null).kind, 'unknown');
+        // What a catch receives from Promise.reject() with no reason.
+        assert.equal(classifyBluetoothError(undefined).kind, 'unknown');
         assert.equal(classifyBluetoothError({ code: 42 }).kind, 'unknown');
         assert.equal(classifyBluetoothError({ name: 7, message: ['GATT'] }).kind, 'unknown');
         assert.equal(classifyBluetoothError(Object.create(null)).kind, 'unknown');
@@ -252,6 +254,39 @@ describe('classifyBluetoothError', () => {
             'permission-denied'
         );
         assert.equal(classifyBluetoothError(named('NetworkError', '')).kind, 'timeout');
+    });
+
+    describe('what each kind needs, beyond a word in the message', () => {
+        it('takes only the chooser being dismissed as the rider cancelling', () => {
+            // A cancelled kind is never shown, so anything else cancelled must not pass for it.
+            assert.notEqual(classifyBluetoothError(named('AbortError', 'The request was cancelled')).kind, 'cancelled');
+            assert.notEqual(
+                classifyBluetoothError(named('NetworkError', 'GATT operation cancelled')).kind,
+                'cancelled'
+            );
+        });
+
+        it('reads a SecurityError from the message when the error lost its name', () => {
+            const info = classifyBluetoothError(
+                new Error('SecurityError: Origin is not allowed to access any service.')
+            );
+            assert.equal(info.kind, 'permission-denied');
+        });
+
+        it('says Bluetooth is unavailable for a NotFoundError, not for any message naming Bluetooth', () => {
+            // Unavailable tells the rider retrying cannot help.
+            const info = classifyBluetoothError(new Error('Bluetooth Device is no longer in range.'));
+            assert.notEqual(info.kind, 'unavailable');
+            assert.equal(info.canRetry, true);
+        });
+
+        it('needs both "connect" and "fail" for a connection failure', () => {
+            assert.notEqual(classifyBluetoothError(new Error('Device disconnected')).kind, 'connection-failed');
+            assert.notEqual(
+                classifyBluetoothError(new Error('Failed to read characteristic')).kind,
+                'connection-failed'
+            );
+        });
     });
 
     it('returns renderable copy for every kind', () => {
