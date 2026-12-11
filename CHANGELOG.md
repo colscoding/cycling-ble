@@ -6,6 +6,8 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-11
+
 ### Changed
 
 - Every parser rejects a short packet through its own length check, so the
@@ -244,7 +246,8 @@ All notable changes to this package are recorded here. The format follows
 
 First release.
 
-[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/colscoding/cycling-ble/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/colscoding/cycling-ble/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/colscoding/cycling-ble/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/colscoding/cycling-ble/compare/v0.2.0...v0.2.1
