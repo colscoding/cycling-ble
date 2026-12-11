@@ -89,12 +89,7 @@ async function findPermittedDevice(bluetooth: BluetoothAdapter, deviceId: string
 }
 
 async function connectSensor(config: SensorConfig, options: ConnectOptions = {}): Promise<SensorConnection> {
-    const {
-        previousDeviceId,
-        logger = noopLogger,
-        reconnect,
-        bluetooth = globalThis.navigator?.bluetooth as BluetoothAdapter | undefined,
-    } = options;
+    const { previousDeviceId, logger = noopLogger, reconnect, bluetooth = globalThis.navigator?.bluetooth } = options;
 
     if (!bluetooth) {
         throw new Error(
