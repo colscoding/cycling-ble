@@ -6,6 +6,8 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Fixed
 
 - A sensor whose link comes up but whose setup never finishes no longer leaves
@@ -263,7 +265,8 @@ All notable changes to this package are recorded here. The format follows
 
 First release.
 
-[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/colscoding/cycling-ble/compare/v0.2.4...v0.3.0
 [0.2.4]: https://github.com/colscoding/cycling-ble/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/colscoding/cycling-ble/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/colscoding/cycling-ble/compare/v0.2.1...v0.2.2
