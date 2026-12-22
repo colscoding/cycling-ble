@@ -120,6 +120,7 @@ unavailable rather than mistaken for stopped pedalling.
 | `previousDeviceId` | `string`                    | —                       | Reconnect to a known device without showing the chooser         |
 | `logger`           | `Logger`                    | no-op                   | Where the library logs; pass `console` to see it                |
 | `reconnect`        | `ReconnectOptions \| false` | 5 attempts, 1 s backoff | Automatic reconnection tuning, or `false` to handle it yourself |
+| `setupTimeoutMs`   | `number`                    | `10000`                 | Limit in ms on setup once the link is up; `Infinity` for none   |
 | `bluetooth`        | `BluetoothAdapter`          | `navigator.bluetooth`   | Supply a polyfill or a test fake                                |
 
 #### `ReconnectOptions`
@@ -135,10 +136,12 @@ after each failure, up to a ceiling:
 
 With the defaults the waits are 1 s, 2 s, 4 s, 8 s, then 10 s — 25 seconds
 of backoff if every attempt fails, **plus the time spent connecting and
-restoring notifications**. The library sets no timeout on those operations,
-so this is not a deadline for `'failed'`. A successful reconnect restores the
-full budget for the next drop. Pass `maxAttempts: Infinity` to keep retrying
-failed attempts without a count limit.
+restoring notifications**. The library sets no timeout on bringing the link
+up, which the browser ends itself, so this is not a deadline for `'failed'`.
+An attempt that runs into [`setupTimeoutMs`](#setuptimeoutms) reports
+`'failed'` at once, whatever attempts are left. A successful reconnect
+restores the full budget for the next drop. Pass `maxAttempts: Infinity` to
+keep retrying failed attempts without a count limit.
 
 Reconnection applies only after a connection has been returned. Initial
 chooser or setup failures reject the connect promise without automatic
@@ -150,6 +153,29 @@ retries. With `reconnect: false`, clean up the old connection with
 integer milliseconds from `0` through `2147483647`. A zero delay retries on
 the next timer turn without an intentional backoff. Invalid options reject
 with `RangeError` before requesting or looking up a device.
+
+#### `setupTimeoutMs`
+
+Connecting has two parts. The browser brings the link up, then the library
+finds the sensor's service and subscribes to its readings. That second part
+normally takes under a second, but it can hang for good: Chrome on Android can
+lose the sensor's reply when another app on the phone, such as a watch's own,
+already holds the link.
+
+So the library gives setup ten seconds from when the link came up. Time in the
+device chooser or bringing the link up does not count. Past the limit it
+closes the link, and:
+
+- a first connection rejects with a `SetupTimeoutError`, which
+  [`classifyBluetoothError`](#classifybluetootherrorerror-options) reports as
+  `timeout`, with copy that says the sensor was reached;
+- an automatic reconnect reports `'failed'` without trying again. On the phone
+  where this was found, 52 reconnects in a row all hung.
+
+Pass a longer limit if your sensors need one, for example because the operating
+system asks the user to confirm pairing during setup. It must be an integer
+from `1` through `2147483647`, or `Infinity` for no limit; anything else
+rejects with `RangeError` before requesting or looking up a device.
 
 #### `Logger`
 
@@ -190,13 +216,14 @@ Note that the initial connection is signalled by the connect promise resolving,
 not by a `'connected'` status event — that event fires before you can attach a
 listener. `onStatusChange` reports what happens _after_ that:
 
-| Situation                     | Statuses, in order                                            |
-| ----------------------------- | ------------------------------------------------------------- |
-| Drop, then a successful retry | `disconnected` → `reconnecting` → `connected`                 |
-| Drop, and every retry fails   | `disconnected` → `reconnecting` (once per attempt) → `failed` |
-| Drop with `reconnect: false`  | `disconnected`                                                |
-| Drop with `maxAttempts: 0`    | `disconnected` → `failed`                                     |
-| You call `disconnect()`       | `disconnected`, and no reconnection follows                   |
+| Situation                           | Statuses, in order                                            |
+| ----------------------------------- | ------------------------------------------------------------- |
+| Drop, then a successful retry       | `disconnected` → `reconnecting` → `connected`                 |
+| Drop, and every retry fails         | `disconnected` → `reconnecting` (once per attempt) → `failed` |
+| Drop, and a retry's setup times out | `disconnected` → `reconnecting` → `failed`                    |
+| Drop with `reconnect: false`        | `disconnected`                                                |
+| Drop with `maxAttempts: 0`          | `disconnected` → `failed`                                     |
+| You call `disconnect()`             | `disconnected`, and no reconnection follows                   |
 
 `'failed'` is final: that connection object will not try again. Call
 `disconnect()` on it to release the device, then connect afresh — with
@@ -297,12 +324,15 @@ whether repeating the same call could plausibly succeed:
 | `not-found`         | The chooser found no matching device, or a saved device is no longer permitted              | `true`     |
 | `connection-failed` | A device was chosen, but the GATT connection failed                                         | `true`     |
 | `permission-denied` | The browser or OS refused access, or the chooser was requested without a user gesture       | `true`     |
-| `timeout`           | The connection timed out or hit a network error                                             | `true`     |
+| `timeout`           | The connection timed out or hit a network error, or setup hung (`SetupTimeoutError`)        | `true`     |
 | `incompatible`      | The device lacks the service this sensor type needs, or is speed-only for `connectCadence`  | `true`     |
 | `unknown`           | Nothing above matched; log the original error to find out more                              | `true`     |
 
 `sensorLabel` (default `'sensor'`) names the device in `message`, as in "Could
 not connect to the power meter."
+
+To give a setup that hung advice of its own, check for the exported error class
+with `error instanceof SetupTimeoutError`: other timeouts share its `kind`.
 
 ### `cycling-ble/parsers`
 

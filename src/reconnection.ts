@@ -5,7 +5,7 @@ const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_BASE_DELAY_MS = 1000;
 const DEFAULT_MAX_DELAY_MS = 10_000;
 // Longer delays overflow the timer range in browsers and Node.
-const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+export const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 export interface ReconnectionManager {
     /**
@@ -31,6 +31,8 @@ export interface ReconnectionConfig {
     options?: ReconnectOptions | false;
     logger?: Logger;
     onStatusChange?: (status: ConnectionStatus) => void;
+    /** Picks out an error from `connectFn` that no retry can fix, which ends reconnection at once. */
+    isFinal?: (error: unknown) => boolean;
 }
 
 /**
@@ -40,7 +42,7 @@ export interface ReconnectionConfig {
  * keeps this reusable across sensors and testable without Bluetooth.
  */
 export function createReconnectionManager(config: ReconnectionConfig): ReconnectionManager {
-    const { sensorName, options, logger = noopLogger, onStatusChange } = config;
+    const { sensorName, options, logger = noopLogger, onStatusChange, isFinal = () => false } = config;
 
     const enabled = options !== false;
     const tuning: ReconnectOptions = options === false || options === undefined ? {} : options;
@@ -71,6 +73,11 @@ export function createReconnectionManager(config: ReconnectionConfig): Reconnect
 
     const notify = (status: ConnectionStatus): void => onStatusChange?.(status);
 
+    const giveUp = (): void => {
+        gaveUp = true;
+        notify('failed');
+    };
+
     /** Sleep that markManualDisconnect() cuts short, so a pending retry never hangs. */
     const sleep = (ms: number): Promise<void> =>
         new Promise((resolve) => {
@@ -89,8 +96,7 @@ export function createReconnectionManager(config: ReconnectionConfig): Reconnect
         while (!manualDisconnect) {
             if (attempts >= maxAttempts) {
                 logger.error(`[${sensorName}] max reconnection attempts reached`);
-                gaveUp = true;
-                notify('failed');
+                giveUp();
                 return;
             }
 
@@ -123,6 +129,10 @@ export function createReconnectionManager(config: ReconnectionConfig): Reconnect
                     logger.info(`[${sensorName}] reconnection cancelled`);
                 } else {
                     logger.error(`[${sensorName}] reconnection failed:`, error);
+                    if (isFinal(error)) {
+                        giveUp();
+                        return;
+                    }
                 }
             }
         }

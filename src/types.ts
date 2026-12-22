@@ -66,7 +66,8 @@ export interface Logger {
 export interface ReconnectOptions {
     /**
      * Nonnegative safe integer or Infinity. Attempts after an unexpected drop;
-     * default 5. The library sets no per-attempt timeout.
+     * default 5. An attempt that exceeds `setupTimeoutMs` ends reconnection
+     * whatever this says.
      */
     maxAttempts?: number;
     /** Integer ms in [0, 2147483647]; doubles each attempt. Default 1000. */
@@ -110,6 +111,14 @@ export interface ConnectOptions {
      * reject. `false` disables retries.
      */
     reconnect?: ReconnectOptions | false;
+    /**
+     * How long setting the sensor up may take once its link is up, on every
+     * connection, reconnects included. An integer in [1, 2147483647] ms, or
+     * Infinity for no limit; default 10000. Past it, the link is closed: a first
+     * connection rejects with `SetupTimeoutError`, and an automatic reconnect
+     * reports `'failed'` without trying again.
+     */
+    setupTimeoutMs?: number;
     /**
      * Bluetooth implementation to use. Defaults to `navigator.bluetooth`.
      * Override to supply a compatible Web Bluetooth implementation on Node

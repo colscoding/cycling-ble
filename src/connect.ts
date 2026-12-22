@@ -9,9 +9,9 @@ import type {
     StatusListener,
 } from './types.js';
 import { createListeners, reportError } from './listeners.js';
-import { isMissingGattAttribute } from './errors.js';
+import { isMissingGattAttribute, SetupTimeoutError } from './errors.js';
 import { noopLogger } from './logger.js';
-import { createReconnectionManager } from './reconnection.js';
+import { createReconnectionManager, MAX_TIMER_DELAY_MS } from './reconnection.js';
 import {
     initialCadenceState,
     parseCadenceMeasurement,
@@ -21,6 +21,9 @@ import {
     parsePowerMeasurement,
     type CadenceState,
 } from './parsers/index.js';
+
+// Setup normally takes under a second. This leaves room for a slow sensor.
+const DEFAULT_SETUP_TIMEOUT_MS = 10_000;
 
 // A late completion from an abandoned connection must not close a newer
 // connection using the same device's GATT server.
@@ -88,14 +91,49 @@ async function findPermittedDevice(bluetooth: BluetoothAdapter, deviceId: string
     return device;
 }
 
+/**
+ * Settle as `setup` does, or reject with SetupTimeoutError once `limitMs` has
+ * passed. Nothing can cancel `setup` itself, so `onTimeout` has to make sure
+ * that a late finish does no harm.
+ */
+async function limitSetup(setup: Promise<void>, limitMs: number, onTimeout: () => void): Promise<void> {
+    if (limitMs === Infinity) return setup;
+
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_resolve, reject) => {
+        timeoutId = setTimeout(() => {
+            onTimeout();
+            reject(new SetupTimeoutError(limitMs));
+        }, limitMs);
+    });
+    try {
+        await Promise.race([setup, limit]);
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
 async function connectSensor(config: SensorConfig, options: ConnectOptions = {}): Promise<SensorConnection> {
-    const { previousDeviceId, logger = noopLogger, reconnect, bluetooth = globalThis.navigator?.bluetooth } = options;
+    const {
+        previousDeviceId,
+        logger = noopLogger,
+        reconnect,
+        setupTimeoutMs = DEFAULT_SETUP_TIMEOUT_MS,
+        bluetooth = globalThis.navigator?.bluetooth,
+    } = options;
 
     if (!bluetooth) {
         throw new Error(
             'Web Bluetooth is not available. Use a Chromium-based browser over HTTPS or localhost, ' +
                 'or pass a `bluetooth` implementation explicitly.'
         );
+    }
+
+    if (
+        setupTimeoutMs !== Infinity &&
+        (!Number.isInteger(setupTimeoutMs) || setupTimeoutMs < 1 || setupTimeoutMs > MAX_TIMER_DELAY_MS)
+    ) {
+        throw new RangeError(`setupTimeoutMs must be an integer between 1 and ${MAX_TIMER_DELAY_MS}, or Infinity`);
     }
 
     const readingListeners = createListeners<SensorReading>();
@@ -156,6 +194,9 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
         ...(reconnect === undefined ? {} : { options: reconnect }),
         logger,
         onStatusChange: notifyStatus,
+        // A setup that hangs once hangs again: 52 reconnects in a row did, to a
+        // watch whose own app held the link (Chrome 159, Android 17).
+        isFinal: (error) => error instanceof SetupTimeoutError,
     });
 
     const serviceUuids = config.candidates.map((c) => c.serviceUuid);
@@ -210,16 +251,16 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
         const closeAttempt = (): void => {
             if (latestGattAttempts.get(gatt) === attempt) gatt.disconnect();
         };
+        let timedOut = false;
+        // Asked after every step, since a step can finish long after the caller
+        // disconnected or the setup limit gave up on it.
         const abandoned = (): boolean => {
-            if (!reconnection.isManualDisconnect()) return false;
+            if (!timedOut && !reconnection.isManualDisconnect()) return false;
             closeAttempt();
             return true;
         };
 
-        try {
-            const server = await gatt.connect();
-            if (abandoned()) return;
-
+        const setUp = async (server: BluetoothRemoteGATTServer): Promise<void> => {
             let selected: {
                 characteristic: BluetoothRemoteGATTCharacteristic;
                 createParser: () => ValueParser;
@@ -274,6 +315,14 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
             reconnection.reset();
             notifyStatus('connected');
             flushPendingReading();
+        };
+
+        try {
+            const server = await gatt.connect();
+            if (abandoned()) return;
+            await limitSetup(setUp(server), setupTimeoutMs, () => {
+                timedOut = true;
+            });
         } catch (error) {
             detach();
             // Setup can fail after opening the link. Only close our own attempt;

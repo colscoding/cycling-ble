@@ -10,7 +10,8 @@
  * - `connection-failed` — a device was chosen but the GATT connection failed.
  * - `permission-denied` — the browser or OS refused access, or the device
  *   chooser was requested without a user gesture, such as a tap or click.
- * - `timeout` — the connection attempt timed out or hit a network error.
+ * - `timeout` — the connection attempt timed out or hit a network error, or the
+ *   sensor connected but setting it up never finished.
  * - `incompatible` — the device lacks the service this sensor type needs, or,
  *   asked for cadence, declares that it measures speed only.
  * - `unknown` — none of the above matched.
@@ -24,6 +25,18 @@ export type BluetoothErrorKind =
     | 'timeout'
     | 'incompatible'
     | 'unknown';
+
+/**
+ * The sensor's link came up, but setting it up did not finish within
+ * `setupTimeoutMs`. The connect functions reject with this;
+ * {@link classifyBluetoothError} reports it as a `timeout` with copy of its own.
+ */
+export class SetupTimeoutError extends Error {
+    constructor(limitMs: number) {
+        super(`The sensor connected, but setting it up did not finish within ${limitMs} ms`);
+        this.name = 'SetupTimeoutError';
+    }
+}
 
 /** What {@link classifyBluetoothError} returns: a category plus English copy to show. */
 export interface BluetoothErrorInfo {
@@ -112,6 +125,22 @@ export function classifyBluetoothError(error: unknown, options: ClassifyOptions 
                 'Choose "Allow" when prompted',
                 'Reload the page and try again',
                 'Make sure the page is served over HTTPS or localhost',
+            ],
+            canRetry: true,
+        };
+    }
+
+    if (name === 'SetupTimeoutError') {
+        // The sensor was reached, so the timeout tips below about range do not apply.
+        return {
+            kind: 'timeout',
+            title: 'Connection stuck',
+            message: `The ${label} connected, but no readings came through.`,
+            suggestions: [
+                'Close other applications that may hold the connection',
+                'Power cycle the sensor and try again',
+                'Restart Bluetooth on this device',
+                'Try connecting from another device',
             ],
             canRetry: true,
         };

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyBluetoothError, type BluetoothErrorKind } from '../src/errors.js';
+import { classifyBluetoothError, SetupTimeoutError, type BluetoothErrorKind } from '../src/errors.js';
 
 function named(name: string, message: string): Error {
     const e = new Error(message);
@@ -66,6 +66,24 @@ describe('classifyBluetoothError', () => {
     it('recognises a timeout', () => {
         const info = classifyBluetoothError(named('NetworkError', 'connection timeout'));
         assert.equal(info.kind, 'timeout');
+    });
+
+    it('says a sensor whose setup timed out was reached, unlike other timeouts', () => {
+        const info = classifyBluetoothError(new SetupTimeoutError(10_000), { sensorLabel: 'power meter' });
+        assert.equal(info.kind, 'timeout');
+        assert.equal(info.canRetry, true);
+        assert.match(info.message, /the power meter connected/i);
+        assert.ok(info.suggestions.length > 0);
+        assert.deepEqual(
+            info.suggestions.filter((tip) => /range|closer|interference/i.test(tip)),
+            [],
+            'moving closer cannot help a sensor that was reached'
+        );
+    });
+
+    it('recognises a setup timeout by name, as after crossing a worker boundary', () => {
+        const { name, message } = new SetupTimeoutError(10_000);
+        assert.match(classifyBluetoothError({ name, message }).message, /connected/);
     });
 
     it('recognises an incompatible sensor', () => {

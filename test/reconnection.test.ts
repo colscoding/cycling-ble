@@ -120,6 +120,27 @@ describe('createReconnectionManager', () => {
         assert.ok(statuses.includes('failed'), 'reports failure');
     });
 
+    it('gives up at the first error that isFinal picks out, with attempts to spare', async () => {
+        const final = new Error('no use');
+        manager = createReconnectionManager({
+            sensorName: 'Test Sensor',
+            options: { maxAttempts: Infinity, baseDelayMs: 0 },
+            onStatusChange: (s) => statuses.push(s),
+            isFinal: (error) => error === final,
+        });
+        let calls = 0;
+        await manager.handleDisconnect(async () => {
+            throw ++calls === 1 ? new Error('try again') : final;
+        });
+        assert.equal(calls, 2);
+        assert.deepEqual(statuses, ['disconnected', 'reconnecting', 'reconnecting', 'failed']);
+
+        await manager.handleDisconnect(async () => {
+            calls++;
+        });
+        assert.equal(calls, 2, 'a later drop does not reopen it');
+    });
+
     it('neither reconnects nor reports a drop after a manual disconnect', async () => {
         const m = make();
         m.markManualDisconnect();

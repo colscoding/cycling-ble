@@ -48,6 +48,7 @@ describe('public surface', () => {
     // decision, so it should take a deliberate edit here rather than slip in.
     it('root entry exports exactly the documented values', () => {
         assert.deepEqual(Object.keys(api).sort(), [
+            'SetupTimeoutError',
             'classifyBluetoothError',
             'connectCadence',
             'connectHeartRate',

@@ -6,6 +6,23 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A sensor whose link comes up but whose setup never finishes no longer leaves
+  the connect promise pending forever, or an automatic reconnect stuck on
+  `'reconnecting'`. Chrome on Android can hang this way when another app, such
+  as a watch's own, already holds the link. After ten seconds the link is
+  closed; a first connection rejects with `SetupTimeoutError`, and a reconnect
+  reports `'failed'` without using its remaining attempts, because retrying
+  hung every time.
+
+### Added
+
+- `setupTimeoutMs`, an option of every connect function, changes that limit.
+  `Infinity` restores the old behaviour.
+- `SetupTimeoutError` is exported. `classifyBluetoothError` reports it as
+  `timeout`, with copy that says the sensor connected but sent no readings.
+
 ## [0.2.4] - 2026-12-11
 
 ### Changed

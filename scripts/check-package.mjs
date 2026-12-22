@@ -46,11 +46,12 @@ test('packed package supports isolated imports, declarations, and source navigat
             join(consumer, 'smoke.mjs'),
             `
 import assert from 'node:assert/strict';
-import { connectPower, connectCadence, connectHeartRate, classifyBluetoothError } from 'cycling-ble';
+import { connectPower, connectCadence, connectHeartRate, classifyBluetoothError, SetupTimeoutError } from 'cycling-ble';
 import { parsePowerMeasurement, parsePowerCadence, parseIndoorBikeData, parseHeartRateMeasurement, parseCadenceMeasurement, initialCadenceState } from 'cycling-ble/parsers';
 import { createMockPowerSensor, createMockHeartRateSensor, createMockCadenceSensor } from 'cycling-ble/mock';
 for (const connect of [connectPower, connectCadence, connectHeartRate]) assert.equal(typeof connect, 'function');
 assert.equal(classifyBluetoothError(new Error('GATT operation failed')).kind, 'connection-failed');
+assert.equal(classifyBluetoothError(new SetupTimeoutError(10_000)).kind, 'timeout');
 const view = bytes => new DataView(Uint8Array.from(bytes).buffer);
 assert.equal(parsePowerMeasurement(view([0, 0, 250, 0])), 250);
 assert.equal(parsePowerCadence(view([0x20, 0, 250, 0, 0, 0, 0, 0]), initialCadenceState).rpm, null);
@@ -91,6 +92,7 @@ import {
     connectHeartRate,
     connectCadence,
     classifyBluetoothError,
+    SetupTimeoutError,
     type BluetoothAdapter,
     type BluetoothErrorInfo,
     type BluetoothErrorKind,
@@ -126,14 +128,15 @@ import {
 const logger: Logger = console;
 const reconnect: ReconnectOptions = { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 5000 };
 const bluetooth: BluetoothAdapter = { requestDevice: async () => ({}) };
-const options: ConnectOptions = { bluetooth, logger, reconnect };
+const options: ConnectOptions = { bluetooth, logger, reconnect, setupTimeoutMs: 5000 };
 const connections: Promise<SensorConnection>[] = [
     connectPower(options),
     connectHeartRate(options),
     connectCadence(options),
 ];
 const classifyOptions: ClassifyOptions = { sensorLabel: 'power meter' };
-const errorInfo: BluetoothErrorInfo = classifyBluetoothError(new Error('GATT failed'), classifyOptions);
+const setupError: Error = new SetupTimeoutError(5000);
+const errorInfo: BluetoothErrorInfo = classifyBluetoothError(setupError, classifyOptions);
 const kind: BluetoothErrorKind = errorInfo.kind;
 const readingListener: ReadingListener = (reading: SensorReading) => void reading.timestamp;
 const statusListener: StatusListener = (status: ConnectionStatus) => void status;
