@@ -5,6 +5,7 @@ import {
     parseCadenceMeasurement,
     parseHeartRateMeasurement,
     parseIndoorBikeData,
+    parsePowerCadence,
     parsePowerMeasurement,
 } from '../../src/parsers/index.js';
 
@@ -80,23 +81,21 @@ describe('complete packet length validation', () => {
         );
     });
 
-    it('validates every Cycling Power optional field, including packed angles', () => {
-        checkSubsets(
-            parsePowerMeasurement,
-            [0, 0, 250, 0],
-            [
-                [0, [100]], // pedal balance
-                [2, [10, 0]], // accumulated torque
-                [4, [1, 0, 0, 0, 0, 4]], // wheel data
-                [5, [1, 0, 0, 4]], // crank data
-                [6, [1, 0, 2, 0]], // extreme force
-                [7, [3, 0, 4, 0]], // extreme torque
-                [8, [0x12, 0x34, 0x56]], // two uint12 angles
-                [9, [10, 0]], // top dead spot
-                [10, [20, 0]], // bottom dead spot
-                [11, [30, 0]], // accumulated energy
-            ]
-        );
+    it('validates every Cycling Power optional field, including packed angles, for both power and cadence parsers', () => {
+        const fields = [
+            [0, [100]], // pedal balance
+            [2, [10, 0]], // accumulated torque
+            [4, [1, 0, 0, 0, 0, 4]], // wheel data
+            [5, [1, 0, 0, 4]], // crank data
+            [6, [1, 0, 2, 0]], // extreme force
+            [7, [3, 0, 4, 0]], // extreme torque
+            [8, [0x12, 0x34, 0x56]], // two uint12 angles
+            [9, [10, 0]], // top dead spot
+            [10, [20, 0]], // bottom dead spot
+            [11, [30, 0]], // accumulated energy
+        ] as const;
+        checkSubsets(parsePowerMeasurement, [0, 0, 250, 0], fields);
+        checkSubsets((view) => parsePowerCadence(view, initialCadenceState), [0, 0, 250, 0], fields);
         // Reference/source/offset-compensation bits do not add payload fields.
         assert.equal(parsePowerMeasurement(new DataView(Uint8Array.from([0x0a, 0xf0, 250, 0]).buffer)), 250);
     });
@@ -124,9 +123,28 @@ describe('complete packet length validation', () => {
         });
     }
 
-    it('accepts multiple complete RR intervals but rejects a partial final interval', () => {
+    it('accepts multiple complete RR intervals but rejects a partial final interval with standard length copy', () => {
         const bytes = Uint8Array.from([0x18, 72, 1, 0, 0, 4, 0, 4, 0, 4]);
         assert.equal(parseHeartRateMeasurement(new DataView(bytes.buffer)), 72);
-        assert.throws(() => parseHeartRateMeasurement(new DataView(bytes.buffer, 0, bytes.length - 1)), RangeError);
+        assertTooShort(
+            () => parseHeartRateMeasurement(new DataView(bytes.buffer, 0, bytes.length - 1)),
+            bytes.length - 1,
+            'partial trailing RR interval'
+        );
+    });
+
+    it('decodes exact values from non-zero DataView byteOffset subviews and boundary values', () => {
+        const padded = (bytes: number[]): DataView => {
+            const buf = Uint8Array.from([0xde, 0xad, ...bytes, 0xbe, 0xef]).buffer;
+            return new DataView(buf, 2, bytes.length);
+        };
+        assert.equal(parsePowerMeasurement(padded([0x00, 0x00, 0x00, 0x80])), -32768);
+        assert.equal(parsePowerMeasurement(padded([0x00, 0x00, 0xff, 0x7f])), 32767);
+        assert.equal(parseHeartRateMeasurement(padded([0x00, 0])), 0);
+        assert.equal(parseHeartRateMeasurement(padded([0x01, 0x2c, 0x01])), 300);
+        assert.deepEqual(parseIndoorBikeData(padded([0x45, 0x00, 0x00, 0x00, 0xfa, 0x00])), {
+            powerW: 250,
+            cadenceRpm: 0,
+        });
     });
 });

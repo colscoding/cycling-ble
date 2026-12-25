@@ -25,6 +25,11 @@ import {
 // Setup normally takes under a second. This leaves room for a slow sensor.
 const DEFAULT_SETUP_TIMEOUT_MS = 10_000;
 
+// Crank event time is a uint16 in 1/1024 s units, wrapping every 64 s.
+// After a pause approaching a full wrap, the next crank event can alias to a
+// small time delta and produce a phantom high-RPM spike.
+const CADENCE_ROLLOVER_GUARD_MS = 60_000;
+
 // A late completion from an abandoned connection must not close a newer
 // connection using the same device's GATT server.
 const latestGattAttempts = new WeakMap<BluetoothRemoteGATTServer, symbol>();
@@ -39,7 +44,7 @@ type ReadingFields = Omit<SensorReading, 'timestamp'>;
  * Parsers may be stateful, so a fresh one is created per connection and again
  * on every reconnect, which resets deltas that a gap would otherwise corrupt.
  */
-type ValueParser = (value: DataView) => ReadingFields | null;
+type ValueParser = (value: DataView, now: number) => ReadingFields | null;
 
 /** One GATT service/characteristic pair a sensor might speak. */
 interface ServiceCandidate {
@@ -50,7 +55,7 @@ interface ServiceCandidate {
      * Rejects a device whose service is present but declares that it cannot
      * provide these readings. Runs on every connection, reconnects included.
      */
-    verify?: (service: BluetoothRemoteGATTService, logger: Logger) => Promise<void>;
+    verify?: (service: BluetoothRemoteGATTService, logger: Logger, abandoned: () => boolean) => Promise<void>;
 }
 
 interface SensorConfig {
@@ -94,17 +99,27 @@ async function findPermittedDevice(bluetooth: BluetoothAdapter, deviceId: string
 /**
  * Settle as `setup` does, or reject with SetupTimeoutError once `limitMs` has
  * passed. Nothing can cancel `setup` itself, so `onTimeout` has to make sure
- * that a late finish does no harm.
+ * that a late finish does no harm, and `onCancel` lets `disconnect()` clear
+ * the timer immediately.
  */
-async function limitSetup(setup: Promise<void>, limitMs: number, onTimeout: () => void): Promise<void> {
+async function limitSetup(
+    setup: Promise<void>,
+    limitMs: number,
+    onTimeout: () => void,
+    onCancel: (cancel: () => void) => void
+): Promise<void> {
     if (limitMs === Infinity) return setup;
 
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const limit = new Promise<never>((_resolve, reject) => {
+    const limit = new Promise<void>((resolve, reject) => {
         timeoutId = setTimeout(() => {
             onTimeout();
             reject(new SetupTimeoutError(limitMs));
         }, limitMs);
+        onCancel(() => {
+            clearTimeout(timeoutId);
+            resolve();
+        });
     });
     try {
         await Promise.race([setup, limit]);
@@ -141,6 +156,8 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
 
     let characteristic: BluetoothRemoteGATTCharacteristic | null = null;
     let attachedAttempt: symbol | null = null;
+    let lastAttempt: symbol | null = null;
+    let cancelSetup: (() => void) | null = null;
     let parseValue: ValueParser = () => null;
     let ready = false;
     let hasReadingListener = false;
@@ -201,12 +218,13 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
 
     const serviceUuids = config.candidates.map((c) => c.serviceUuid);
 
-    const device = previousDeviceId
-        ? await findPermittedDevice(bluetooth, previousDeviceId)
-        : ((await bluetooth.requestDevice({
-              filters: config.candidates.map((c) => ({ services: [c.serviceUuid] })),
-              optionalServices: serviceUuids,
-          })) as BluetoothDevice);
+    const device =
+        previousDeviceId !== undefined
+            ? await findPermittedDevice(bluetooth, previousDeviceId)
+            : ((await bluetooth.requestDevice({
+                  filters: config.candidates.map((c) => ({ services: [c.serviceUuid] })),
+                  optionalServices: serviceUuids,
+              })) as BluetoothDevice);
 
     const gatt = device.gatt;
     if (!gatt) {
@@ -219,16 +237,17 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
         const value = target.value;
         if (!value) return;
 
+        const now = Date.now();
         let fields: ReadingFields | null;
         try {
-            fields = parseValue(value);
+            fields = parseValue(value, now);
         } catch (error) {
             logger.warn(`Malformed BLE packet from ${deviceName} (${value.byteLength} bytes)`, error);
             return;
         }
         if (!fields) return;
 
-        const reading: SensorReading = { timestamp: Date.now(), ...fields };
+        const reading: SensorReading = { timestamp: now, ...fields };
         if (!ready || !hasReadingListener) {
             pendingReading = reading;
             return;
@@ -237,16 +256,19 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
     };
 
     // Every path that ends or replaces a binding goes through here, so none
-    // can leave a stale listener or setup sample behind.
+    // can leave a stale listener, characteristic reference, or setup sample behind.
     const detach = (): void => {
         ready = false;
         pendingReading = null;
         attachedAttempt = null;
-        characteristic?.removeEventListener('characteristicvaluechanged', handleValueChanged);
+        const current = characteristic;
+        characteristic = null;
+        current?.removeEventListener('characteristicvaluechanged', handleValueChanged);
     };
 
     const connect = async (): Promise<void> => {
         const attempt = Symbol();
+        lastAttempt = attempt;
         latestGattAttempts.set(gatt, attempt);
         const closeAttempt = (): void => {
             if (latestGattAttempts.get(gatt) === attempt) gatt.disconnect();
@@ -273,7 +295,7 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
                     const char = await service.getCharacteristic(candidate.characteristicUuid);
                     if (abandoned()) return;
                     if (candidate.verify) {
-                        await candidate.verify(service, logger);
+                        await candidate.verify(service, logger, abandoned);
                         if (abandoned()) return;
                     }
                     selected = { characteristic: char, createParser: candidate.createParser };
@@ -320,15 +342,24 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
         try {
             const server = await gatt.connect();
             if (abandoned()) return;
-            await limitSetup(setUp(server), setupTimeoutMs, () => {
-                timedOut = true;
-            });
+            await limitSetup(
+                setUp(server),
+                setupTimeoutMs,
+                () => {
+                    timedOut = true;
+                },
+                (cancel) => {
+                    cancelSetup = cancel;
+                }
+            );
         } catch (error) {
             detach();
             // Setup can fail after opening the link. Only close our own attempt;
             // an older, abandoned operation must not disconnect its replacement.
             closeAttempt();
             throw error;
+        } finally {
+            cancelSetup = null;
         }
     };
 
@@ -379,10 +410,14 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
             // the second call must not announce a second 'disconnected'.
             if (reconnection.isManualDisconnect()) return;
             reconnection.markManualDisconnect();
+            cancelSetup?.();
+            cancelSetup = null;
             device.removeEventListener('gattserverdisconnected', handleGattDisconnect);
+            const activeChar = characteristic;
             detach();
-            characteristic?.stopNotifications().catch((e) => logger.debug('stopNotifications failed', e));
-            gatt.disconnect();
+            activeChar?.stopNotifications().catch((e) => logger.debug('stopNotifications failed', e));
+            // Do not close a replacement connection that already claimed this device's GATT server.
+            if (latestGattAttempts.get(gatt) === lastAttempt) gatt.disconnect();
             // The mock reports this too. A caller rendering state purely from
             // onStatusChange must not be left showing "connected".
             notifyStatus('disconnected');
@@ -393,16 +428,35 @@ async function connectSensor(config: SensorConfig, options: ConnectOptions = {})
 }
 
 /**
+ * Track stateful crank cadence across notifications, resetting the baseline
+ * when a new crank event arrives after a long pause where the uint16 1/1024 s
+ * event timer may have wrapped around 64 s.
+ */
+function createCadenceTracker(
+    parse: (value: DataView, state: CadenceState) => { rpm: number | null; state: CadenceState }
+): (value: DataView, now: number) => number | null {
+    let state: CadenceState = initialCadenceState;
+    let lastEventAt: number | null = null;
+    return (value, now) => {
+        const result = parse(value, state);
+        const advanced = result.state.lastCrankTime !== state.lastCrankTime;
+        const staleGap = advanced && lastEventAt !== null && now - lastEventAt >= CADENCE_ROLLOVER_GUARD_MS;
+        if (advanced) lastEventAt = now;
+        state = result.state;
+        return staleGap ? null : result.rpm;
+    };
+}
+
+/**
  * Cycling Power Measurement: instantaneous power, plus cadence when the meter
  * includes crank data. Cadence is a delta, so each connection starts fresh.
  */
 const cyclingPowerParser = (): ValueParser => {
-    let state: CadenceState = initialCadenceState;
-    return (value) => {
+    const trackCadence = createCadenceTracker(parsePowerCadence);
+    return (value, now) => {
         const power = parsePowerMeasurement(value);
-        const result = parsePowerCadence(value, state);
-        state = result.state;
-        return { power, ...(result.rpm === null ? {} : { cadence: result.rpm }) };
+        const rpm = trackCadence(value, now);
+        return { power, ...(rpm === null ? {} : { cadence: rpm }) };
     };
 };
 
@@ -423,11 +477,10 @@ const heartRateParser = (): ValueParser => (value) => ({ heartRate: parseHeartRa
 
 /** CSC cadence is stateful: RPM is a delta, so each connection starts fresh. */
 const cscCadenceParser = (): ValueParser => {
-    let state: CadenceState = initialCadenceState;
-    return (value) => {
-        const result = parseCadenceMeasurement(value, state);
-        state = result.state;
-        return result.rpm === null ? null : { cadence: result.rpm };
+    const trackCadence = createCadenceTracker(parseCadenceMeasurement);
+    return (value, now) => {
+        const rpm = trackCadence(value, now);
+        return rpm === null ? null : { cadence: rpm };
     };
 };
 
@@ -444,10 +497,15 @@ const CSC_FEATURE_CRANK_DATA = 0x02;
  * or declares neither. The spec makes it mandatory, but turning away a sensor
  * that works would leave its rider nothing to try.
  */
-async function rejectSpeedOnlySensor(service: BluetoothRemoteGATTService, logger: Logger): Promise<void> {
+async function rejectSpeedOnlySensor(
+    service: BluetoothRemoteGATTService,
+    logger: Logger,
+    abandoned: () => boolean
+): Promise<void> {
     let features: DataView;
     try {
         const feature = await service.getCharacteristic('csc_feature');
+        if (abandoned()) return;
         features = await feature.readValue();
     } catch (error) {
         logger.debug('Could not read the CSC Feature; assuming the sensor reports cadence', error);
@@ -476,9 +534,10 @@ async function rejectSpeedOnlySensor(service: BluetoothRemoteGATTService, logger
  * Opens the browser's device chooser, so call it from a user gesture such as a
  * click, unless `options.previousDeviceId` names a saved device. Rejects when
  * no connection is established, including a cancelled chooser; pass the error
- * to `classifyBluetoothError` for copy to show. Invalid `options.reconnect`
- * values reject with a `RangeError` before any device is requested. Automatic
- * reconnection applies only once the returned promise has resolved.
+ * to `classifyBluetoothError` for copy to show. Invalid `options.reconnect` or
+ * `options.setupTimeoutMs` values reject with a `RangeError` before any device
+ * is requested. Automatic reconnection applies only once the returned promise
+ * has resolved.
  *
  * @example
  * const connection = await connectPower();

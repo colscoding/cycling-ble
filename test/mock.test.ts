@@ -326,4 +326,32 @@ describe('mock sensor listeners that throw', () => {
         sensor.emit({ power: 1 });
         assert.equal(readings.length, 0, 'the sensor is stopped regardless');
     });
+
+    it('updates linkUp in queued delivery order and always stamps emit() with current time', () => {
+        const sensor = createMockPowerSensor({ autoStart: false });
+        const emittedDuringSecondListener: number[] = [];
+        sensor.addListener((r) => emittedDuringSecondListener.push(r.power!));
+        sensor.onStatusChange((status) => {
+            if (status === 'disconnected') sensor.simulateStatus('connected');
+        });
+        sensor.onStatusChange((status) => {
+            if (status === 'disconnected') {
+                // While delivering 'disconnected', the link is down even though listener 1 queued 'connected'.
+                sensor.emit({ power: 111 });
+            } else if (status === 'connected') {
+                sensor.emit({ power: 222 });
+            }
+        });
+
+        sensor.simulateStatus('disconnected');
+        assert.deepEqual(emittedDuringSecondListener, [222]);
+
+        const readings: SensorReading[] = [];
+        sensor.addListener((r) => readings.push(r));
+        const before = Date.now();
+        // Passing an object that carries an older timestamp must still be stamped with Date.now().
+        sensor.emit({ power: 300, timestamp: 1 } as unknown as Omit<SensorReading, 'timestamp'>);
+        assert.ok(readings[0]!.timestamp >= before);
+        sensor.disconnect();
+    });
 });

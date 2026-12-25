@@ -375,6 +375,10 @@ directly, catch it yourself. Parsers never mutate the `state` they are given.
 Cadence is rounded to the nearest whole rpm. A rounded result of 300 rpm or
 more is treated as implausible and returned as `null`; the connection omits
 that metric. Power remains a signed watt value, including negative readings.
+Because the BLE uint16 crank event timer wraps every 64 seconds, reset to
+`initialCadenceState` after a pause approaching 64 seconds when calling
+`parseCadenceMeasurement` or `parsePowerCadence` directly (the connect
+functions reset automatically).
 
 ### `cycling-ble/mock`
 

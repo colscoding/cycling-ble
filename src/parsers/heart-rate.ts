@@ -26,7 +26,7 @@ export function parseHeartRateMeasurement(value: DataView): number {
         // Presence means at least one uint16 interval; all remaining intervals
         // must also be complete, even though we only report heart rate.
         requireLength(value, length + 2);
-        if ((value.byteLength - length) % 2 !== 0) throw new RangeError('Truncated RR interval');
+        if ((value.byteLength - length) % 2 !== 0) requireLength(value, value.byteLength + 1);
     }
     requireLength(value, length);
     if (flags & FLAG_UINT16_FORMAT) {

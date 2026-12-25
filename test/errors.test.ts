@@ -24,6 +24,12 @@ describe('classifyBluetoothError', () => {
         ['NotFoundError', 'Characteristic not found', 'incompatible'],
         ['NotFoundError', 'No Services matching UUID 0x180D in Bluetooth device', 'incompatible'],
         ['NotFoundError', 'No Characteristics matching UUID 0x2A37', 'incompatible'],
+        ['NotFoundError', 'No Services found in device.', 'incompatible'],
+        ['NotFoundError', 'No Characteristics found in service.', 'incompatible'],
+        ['NetworkError', 'Connection Error: Connection attempt failed.', 'connection-failed'],
+        ['NetworkError', 'Connection failed for unknown reason.', 'connection-failed'],
+        ['NetworkError', 'Unknown error when connecting to the device.', 'connection-failed'],
+        ['NetworkError', 'GATT Server is disconnected. Cannot retrieve services.', 'connection-failed'],
     ]) {
         it(`prioritizes specific errors: ${message}`, () => {
             assert.equal(classifyBluetoothError(named(name!, message!)).kind, kind);
@@ -234,6 +240,28 @@ describe('classifyBluetoothError', () => {
         assert.equal(info.canRetry, true);
     });
 
+    it('inspects error.cause when a wrapper message is generic, without looping on cyclic causes', () => {
+        const perm = new Error('Could not look up saved device abc', {
+            cause: named('SecurityError', 'Access to the feature "bluetooth" is disallowed by permissions policy.'),
+        });
+        assert.equal(classifyBluetoothError(perm).kind, 'permission-denied');
+
+        const unavailable = new Error('Could not look up saved device abc', {
+            cause: named('NotFoundError', 'Bluetooth adapter not available.'),
+        });
+        assert.equal(classifyBluetoothError(unavailable).kind, 'unavailable');
+        assert.equal(classifyBluetoothError(unavailable).canRetry, false);
+
+        const cyclic: Error & { cause?: unknown } = new Error('generic wrapper');
+        cyclic.cause = cyclic;
+        assert.equal(classifyBluetoothError(cyclic).kind, 'unknown');
+    });
+
+    it('does not misclassify a setupTimeoutMs RangeError as a Bluetooth timeout', () => {
+        const err = new RangeError('setupTimeoutMs must be an integer between 1 and 2147483647, or Infinity');
+        assert.equal(classifyBluetoothError(err).kind, 'unknown');
+    });
+
     it('reads name and message from an error-like object that is not an Error', () => {
         // Errors crossing a realm, a worker, or a serialisation boundary lose
         // their prototype but keep their fields.
@@ -315,6 +343,7 @@ describe('classifyBluetoothError', () => {
             new Error('GATT operation failed'),
             named('SecurityError', 'permission denied'),
             named('SecurityError', NO_GESTURE),
+            new SetupTimeoutError(10_000),
             named('NetworkError', 'timeout'),
             new Error('Service heart_rate not found'),
             new Error(SPEED_ONLY),
@@ -343,11 +372,12 @@ describe('classifyBluetoothError', () => {
             incompatible: true,
             unknown: true,
         };
-        // One error per branch: permission-denied and incompatible have two each.
+        // One error per branch: permission-denied, timeout and incompatible have two each.
         const samples = [
             new Error('User cancelled the requestDevice() chooser.'),
             named('SecurityError', NO_GESTURE),
             named('SecurityError', 'permission denied'),
+            new SetupTimeoutError(10_000),
             named('NetworkError', 'timeout'),
             new Error(SPEED_ONLY),
             new Error('Service heart_rate not found'),

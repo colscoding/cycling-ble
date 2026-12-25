@@ -93,6 +93,7 @@ function createMockSensor(
         try {
             let next: ConnectionStatus | undefined;
             while ((next = pendingStatuses.shift()) !== undefined) {
+                linkUp = !stopped && next === 'connected';
                 errors.push(...statusListeners.emit(next));
             }
         } finally {
@@ -103,7 +104,7 @@ function createMockSensor(
 
     const emit = (fields: Omit<SensorReading, 'timestamp'>): void => {
         if (stopped || !linkUp) return;
-        const reading: SensorReading = { timestamp: Date.now(), ...fields };
+        const reading: SensorReading = { ...fields, timestamp: Date.now() };
         throwFirst(readingListeners.emit(reading));
     };
 
@@ -132,7 +133,6 @@ function createMockSensor(
         emit,
         simulateStatus(status: ConnectionStatus): void {
             if (stopped) return;
-            linkUp = status === 'connected';
             notifyStatus(status);
         },
     };

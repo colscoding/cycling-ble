@@ -61,7 +61,9 @@ export interface CadenceParseResult {
  * to divide by, so pedalling stopping shows up as readings stopping. A sensor
  * that instead advances the event time without a new revolution has timed a
  * window the rider did not pedal through: that yields a genuine 0 rpm, and is
- * reported as one.
+ * reported as one. Because the uint16 1/1024 s event timer wraps every 64 s,
+ * callers invoking this parser directly should reset to `initialCadenceState`
+ * after a pause approaching 64 seconds (`connectCadence` does this automatically).
  *
  * @throws {RangeError} When the packet is too short for the fields its flags
  * announce. That is a malformed packet, not an unusable sample.

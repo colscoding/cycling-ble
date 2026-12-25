@@ -259,4 +259,79 @@ describe('an automatic reconnect whose setup never finishes', () => {
 
         assert.deepEqual(statuses, ['disconnected', 'reconnecting', 'disconnected']);
     });
+
+    it('clears the setupTimeoutMs timer immediately when disconnect() runs during a hung reconnect', async () => {
+        const fake = setup();
+        // Long enough to fail the test if left running and distinguishable in active timers.
+        const conn = await connectPower({
+            bluetooth: fake.bluetooth,
+            reconnect: { baseDelayMs: 1, maxAttempts: 1 },
+            setupTimeoutMs: 60_000,
+        });
+        const held = gate();
+        let reached = false;
+        const start = fake.char.startNotifications.bind(fake.char);
+        fake.char.startNotifications = async () => {
+            reached = true;
+            await held.promise;
+            return start();
+        };
+
+        const activeBefore = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+        fake.device.dropConnection();
+        await waitFor(() => reached, 1000, 'reconnect to hang on startNotifications');
+        const activeDuring = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+        assert.ok(activeDuring > activeBefore, 'setupTimeoutMs timer is active while hung');
+
+        conn.disconnect();
+        await flush();
+        const activeAfter = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+        assert.equal(activeAfter, activeBefore, 'disconnect() clears the setupTimeoutMs timer immediately');
+    });
+
+    it('handles a hung GATT step rejecting after setupTimeoutMs closes the link', async () => {
+        const fake = setup();
+        const held = gate();
+        fake.char.startNotifications = async () => {
+            await held.promise;
+            throw new DOMException('GATT Server is disconnected.', 'NetworkError');
+        };
+        await assert.rejects(
+            connectPower({ bluetooth: fake.bluetooth, setupTimeoutMs: SHORT_LIMIT_MS }),
+            SetupTimeoutError
+        );
+        held.release();
+        await flush();
+        assert.equal(fake.gatt.connected, false);
+    });
+
+    it('does not issue CSC feature readValue if setupTimeoutMs expires during getCharacteristic', async () => {
+        const measurement = new FakeCharacteristic('csc_measurement');
+        const featureChar = new FakeCharacteristic('csc_feature');
+        const fake = createFakeBluetooth({
+            services: {
+                cycling_speed_and_cadence: { csc_measurement: measurement, csc_feature: featureChar },
+            },
+        });
+        const service = await fake.device.gatt.getPrimaryService('cycling_speed_and_cadence');
+        let readCalls = 0;
+        featureChar.readValue = async () => {
+            readCalls++;
+            return cscFeature(0b010);
+        };
+        const origGetChar = service.getCharacteristic.bind(service);
+        const held = gate();
+        service.getCharacteristic = async (uuid: string) => {
+            if (uuid === 'csc_feature') await held.promise;
+            return origGetChar(uuid);
+        };
+
+        await assert.rejects(
+            connectCadence({ bluetooth: fake.bluetooth, setupTimeoutMs: SHORT_LIMIT_MS }),
+            SetupTimeoutError
+        );
+        held.release();
+        await flush();
+        assert.equal(readCalls, 0);
+    });
 });

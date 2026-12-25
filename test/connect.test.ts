@@ -1460,3 +1460,105 @@ describe('listeners that throw', () => {
         assert.throws(() => scheduled[0]!(), /ui bug/);
     });
 });
+
+describe('audit regressions: shared device teardown, empty previousDeviceId, and cadence rollover', () => {
+    it('does not tear down a replacement connection when disconnecting an older dropped handle', async () => {
+        const fake = powerMeterSetup();
+        const conn1 = await connectPower({ bluetooth: fake.bluetooth, reconnect: false });
+        const statuses1: ConnectionStatus[] = [];
+        conn1.onStatusChange((s) => statuses1.push(s));
+
+        fake.device.dropConnection();
+        assert.deepEqual(statuses1, ['disconnected']);
+
+        const conn2 = await connectPower({ bluetooth: fake.bluetooth });
+        const readings2: SensorReading[] = [];
+        const statuses2: ConnectionStatus[] = [];
+        conn2.addListener((r) => readings2.push(r));
+        conn2.onStatusChange((s) => statuses2.push(s));
+
+        const char = fake.characteristic(CYCLING_POWER, CYCLING_POWER_MEASUREMENT);
+        char.notificationsStopped = false;
+        // Disconnecting the stale dropped handle must leave the active replacement untouched.
+        conn1.disconnect();
+
+        assert.equal(fake.device.gatt.connected, true);
+        assert.equal(char.notificationsStopped, false);
+        assert.deepEqual(statuses2, []);
+        char.emit(powerPacket(275));
+        assert.deepEqual(
+            readings2.map((r) => r.power),
+            [275]
+        );
+        conn2.disconnect();
+    });
+
+    it('runs saved-device lookup instead of opening the chooser when previousDeviceId is empty', async () => {
+        const fake = powerMeterSetup();
+        await assert.rejects(
+            () => connectPower({ bluetooth: fake.bluetooth, previousDeviceId: '' }),
+            /not found in the permitted device list/
+        );
+        assert.equal(fake.requestDeviceCalls.length, 0);
+    });
+
+    it('resets crank cadence baseline after a 64-second pause instead of emitting a rollover spike', async () => {
+        const char = new FakeCharacteristic('csc_measurement');
+        const fake = createFakeBluetooth({
+            services: {
+                cycling_speed_and_cadence: { csc_measurement: char },
+            },
+        });
+        const conn = await connectCadence({ bluetooth: fake.bluetooth });
+        const readings: SensorReading[] = [];
+        conn.addListener((r) => readings.push(r));
+
+        const cscCrank = (revs: number, eventTime: number): DataView => {
+            const view = new DataView(new ArrayBuffer(5));
+            view.setUint8(0, 0x02);
+            view.setUint16(1, revs & 0xffff, true);
+            view.setUint16(3, eventTime & 0xffff, true);
+            return view;
+        };
+
+        const realNow = Date.now;
+        let now = 1_000_000;
+        Date.now = () => now;
+        try {
+            // Normal pedalling: 60 rpm (1 rev in 1024 ticks = 1 s).
+            char.emit(cscCrank(100, 1000));
+            now += 1000;
+            char.emit(cscCrank(101, 2024));
+            assert.deepEqual(
+                readings.map((r) => r.cadence),
+                [60]
+            );
+
+            // Pause for 64.25 s while sensor repeats the last crank event at t+30 s and t+61 s.
+            now += 30_000;
+            char.emit(cscCrank(101, 2024));
+            now += 31_000;
+            char.emit(cscCrank(101, 2024));
+            now += 3_250; // total 64.25 s since last real crank event
+
+            // First pedal stroke after wraparound: raw uint16 delta would be 256 ticks (0.25 s -> 240 rpm).
+            char.emit(cscCrank(102, (2024 + 65792) & 0xffff));
+            assert.deepEqual(
+                readings.map((r) => r.cadence),
+                [60],
+                'no phantom 240 rpm spike after 64.25 s pause'
+            );
+
+            // Second stroke 0.75 s (768 ticks) later yields genuine 80 rpm from the fresh baseline.
+            now += 750;
+            char.emit(cscCrank(103, (2024 + 65792 + 768) & 0xffff));
+            assert.deepEqual(
+                readings.map((r) => r.cadence),
+                [60, 80]
+            );
+        } finally {
+            Date.now = realNow;
+            conn.disconnect();
+        }
+    });
+});

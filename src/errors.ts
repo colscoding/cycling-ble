@@ -77,9 +77,42 @@ export interface ClassifyOptions {
  *     if (info.kind !== 'cancelled') showError(info.title, info.message);
  * }
  */
-export function classifyBluetoothError(error: unknown, options: ClassifyOptions = {}): BluetoothErrorInfo {
-    const label = options.sensorLabel ?? 'sensor';
+function timeoutInfo(label: string): BluetoothErrorInfo {
+    return {
+        kind: 'timeout',
+        title: 'Connection timed out',
+        message: `The connection to the ${label} timed out.`,
+        suggestions: [
+            'Make sure the sensor is in range and powered on',
+            'Move closer to the sensor',
+            'Power cycle the sensor and try again',
+            'Check for interference from other wireless devices',
+        ],
+        canRetry: true,
+    };
+}
+
+function connectionFailedInfo(label: string): BluetoothErrorInfo {
+    return {
+        kind: 'connection-failed',
+        title: 'Connection failed',
+        message: `Could not connect to the ${label}.`,
+        suggestions: [
+            'Move closer to the sensor',
+            'Power cycle the sensor',
+            'Check that no other device is connected to it',
+            'Restart Bluetooth on this device',
+            'Close other applications that may hold the connection',
+        ],
+        canRetry: true,
+    };
+}
+
+function classifyOnce(error: unknown, label: string): BluetoothErrorInfo | null {
     const { name, message } = nameAndMessage(error);
+    // Configuration errors (e.g. invalid setupTimeoutMs) are never Bluetooth failures.
+    if (name === 'RangeError') return null;
+
     // Wording is matched case-insensitively: a message usually starts a
     // sentence, so "Failed to connect" has to match "fail" and "connect".
     const text = message.toLowerCase();
@@ -146,24 +179,23 @@ export function classifyBluetoothError(error: unknown, options: ClassifyOptions 
         };
     }
 
+    if (/\btimeout\b/.test(text) || text.includes('timed out')) {
+        return timeoutInfo(label);
+    }
+
     if (
-        text.includes('networkerror') ||
-        text.includes('timeout') ||
-        text.includes('timed out') ||
-        name === 'NetworkError'
+        text.includes('connection attempt failed') ||
+        text.includes('connection failed') ||
+        text.includes('unknown error when connecting') ||
+        text.includes('gatt server is disconnected')
     ) {
-        return {
-            kind: 'timeout',
-            title: 'Connection timed out',
-            message: `The connection to the ${label} timed out.`,
-            suggestions: [
-                'Make sure the sensor is in range and powered on',
-                'Move closer to the sensor',
-                'Power cycle the sensor and try again',
-                'Check for interference from other wireless devices',
-            ],
-            canRetry: true,
-        };
+        // Chromium throws gatt.connect() and link-drop failures as DOMException(..., 'NetworkError');
+        // check their specific wording before falling back generic NetworkError to timeout.
+        return connectionFailedInfo(label);
+    }
+
+    if (text.includes('networkerror') || name === 'NetworkError') {
+        return timeoutInfo(label);
     }
 
     if (text.includes('no crank revolution data')) {
@@ -184,6 +216,8 @@ export function classifyBluetoothError(error: unknown, options: ClassifyOptions 
         ((text.includes('service') || text.includes('characteristic')) && text.includes('not found')) ||
         text.includes('no services matching uuid') ||
         text.includes('no characteristics matching uuid') ||
+        text.includes('no services found') ||
+        text.includes('no characteristics found') ||
         text.includes('none of the expected ble services')
     ) {
         return {
@@ -246,24 +280,22 @@ export function classifyBluetoothError(error: unknown, options: ClassifyOptions 
         };
     }
 
-    if (
-        text.includes('gatt') ||
-        text.includes('connection failed') ||
-        (text.includes('connect') && text.includes('fail'))
-    ) {
-        return {
-            kind: 'connection-failed',
-            title: 'Connection failed',
-            message: `Could not connect to the ${label}.`,
-            suggestions: [
-                'Move closer to the sensor',
-                'Power cycle the sensor',
-                'Check that no other device is connected to it',
-                'Restart Bluetooth on this device',
-                'Close other applications that may hold the connection',
-            ],
-            canRetry: true,
-        };
+    if (text.includes('gatt') || (text.includes('connect') && text.includes('fail'))) {
+        return connectionFailedInfo(label);
+    }
+
+    return null;
+}
+
+export function classifyBluetoothError(error: unknown, options: ClassifyOptions = {}): BluetoothErrorInfo {
+    const label = options.sensorLabel ?? 'sensor';
+    const seen = new Set<unknown>();
+    let current: unknown = error;
+    while (current !== undefined && current !== null && !seen.has(current)) {
+        seen.add(current);
+        const match = classifyOnce(current, label);
+        if (match) return match;
+        current = typeof current === 'object' ? (current as { cause?: unknown }).cause : undefined;
     }
 
     return {

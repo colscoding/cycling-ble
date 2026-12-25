@@ -6,6 +6,31 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Calling `disconnect()` on an already-dropped or `'failed'` connection no longer
+  stops notifications or closes the GATT link of a replacement connection on the
+  same device.
+- Calling `disconnect()` while an automatic reconnect's setup is hung now cancels
+  the `setupTimeoutMs` timer immediately instead of leaving it active until the
+  timeout expires.
+- Cadence tracking in `connectCadence` and `connectPower` now resets its crank
+  event baseline when resuming after a pause of 60 seconds or more, preventing
+  phantom high-RPM spikes caused by 64-second `uint16` crank-timer rollover.
+- `classifyBluetoothError` now classifies Chrome's `NetworkError` GATT connection
+  failures as `connection-failed`, recognises `No Services found` /
+  `No Characteristics found` as `incompatible`, inspects `error.cause` for
+  wrapped saved-device lookup failures, and no longer classifies `RangeError`
+  (such as invalid `setupTimeoutMs`) as `timeout`.
+- Passing an empty `previousDeviceId: ''` now runs the saved-device lookup (and
+  rejects) instead of silently opening the device chooser.
+- `cycling-ble/mock` now updates `linkUp` in delivery order during queued
+  `simulateStatus()` transitions and guarantees `emit()` stamps `timestamp` with
+  the current time even if `fields` contains a `timestamp` key.
+- Truncated heart-rate RR intervals now throw the standard
+  `"BLE packet requires N bytes, received M"` `RangeError` format used by every
+  other parser.
+
 ## [0.3.0] - 2026-12-22
 
 ### Fixed

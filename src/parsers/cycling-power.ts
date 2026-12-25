@@ -63,6 +63,8 @@ export function parsePowerMeasurement(value: DataView): number {
  * `parseCadenceMeasurement`: thread `state` through successive calls, and
  * expect `null` for the first sample, a repeated event time, an implausible
  * result, or a packet without crank data — which leaves `state` unchanged.
+ * Reset to `initialCadenceState` after a pause approaching 64 seconds so a
+ * wrapped uint16 event timer cannot alias (`connectPower` does this automatically).
  *
  * @throws {RangeError} When a mandatory or flagged field is truncated.
  */

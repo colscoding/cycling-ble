@@ -114,9 +114,10 @@ export interface ConnectOptions {
     /**
      * How long setting the sensor up may take once its link is up, on every
      * connection, reconnects included. An integer in [1, 2147483647] ms, or
-     * Infinity for no limit; default 10000. Past it, the link is closed: a first
-     * connection rejects with `SetupTimeoutError`, and an automatic reconnect
-     * reports `'failed'` without trying again.
+     * Infinity for no limit; default 10000. Invalid values reject with `RangeError`
+     * before requesting or looking up a device. Past the limit, the link is
+     * closed: a first connection rejects with `SetupTimeoutError`, and an
+     * automatic reconnect reports `'failed'` without trying again.
      */
     setupTimeoutMs?: number;
     /**
