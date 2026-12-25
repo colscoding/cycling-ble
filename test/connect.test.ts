@@ -299,29 +299,41 @@ describe('connectPower', () => {
         // ordinary. If the in-flight connect finishes afterwards it would
         // resurrect the connection and keep delivering readings.
         const fake = powerMeterSetup();
-        const conn = await connectPower({ bluetooth: fake.bluetooth, reconnect: { baseDelayMs: 10 } });
+        const conn = await connectPower({ bluetooth: fake.bluetooth, reconnect: { baseDelayMs: 1 } });
         const char = fake.characteristic(CYCLING_POWER, CYCLING_POWER_MEASUREMENT);
 
         const gatt = fake.device.gatt;
         const realConnect = gatt.connect.bind(gatt);
+        let releaseConnect!: () => void;
+        const connectGate = new Promise<void>((resolve) => {
+            releaseConnect = resolve;
+        });
+        let connectStarted = false;
         gatt.connect = async () => {
-            await new Promise((r) => setTimeout(r, 60));
+            connectStarted = true;
+            await connectGate;
             return realConnect();
         };
 
-        gatt.connected = false;
-        fake.device.dropConnection();
-        await new Promise((r) => setTimeout(r, 20)); // backoff done, connect() in flight
-        conn.disconnect();
-        await new Promise((r) => setTimeout(r, 120)); // let it finish
+        try {
+            gatt.connected = false;
+            fake.device.dropConnection();
+            await waitFor(() => connectStarted, 1000, 'reconnect connect() to start');
+            conn.disconnect();
+            releaseConnect();
+            await new Promise<void>((resolve) => setImmediate(resolve));
 
-        assert.equal(gatt.connected, false, 'must not be left connected');
-        assert.equal(char.listenerCount, 0, 'must not leave a listener attached');
+            assert.equal(gatt.connected, false, 'must not be left connected');
+            assert.equal(char.listenerCount, 0, 'must not leave a listener attached');
 
-        const readings: SensorReading[] = [];
-        conn.addListener((r) => readings.push(r));
-        char.emit(powerPacket(250));
-        assert.equal(readings.length, 0, 'must not deliver readings after disconnect');
+            const readings: SensorReading[] = [];
+            conn.addListener((r) => readings.push(r));
+            char.emit(powerPacket(250));
+            assert.equal(readings.length, 0, 'must not deliver readings after disconnect');
+        } finally {
+            conn.disconnect();
+            releaseConnect();
+        }
     });
 
     it('removes its characteristic listener on disconnect', async () => {
