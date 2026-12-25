@@ -6,6 +6,8 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-25
+
 ### Fixed
 
 - Calling `disconnect()` on an already-dropped or `'failed'` connection no longer
@@ -290,7 +292,8 @@ All notable changes to this package are recorded here. The format follows
 
 First release.
 
-[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/colscoding/cycling-ble/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/colscoding/cycling-ble/compare/v0.2.4...v0.3.0
 [0.2.4]: https://github.com/colscoding/cycling-ble/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/colscoding/cycling-ble/compare/v0.2.2...v0.2.3
