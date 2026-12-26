@@ -24,12 +24,13 @@ FTMS smart trainers over Web Bluetooth. Zero runtime dependencies.
 npm install cycling-ble
 ```
 
-The package is ESM and declares Node 22 or later for Node consumers. CommonJS
-code can `require()` it on Node 22.12 or later, where
-[loading ESM through `require()` is enabled by default](https://nodejs.org/en/blog/release/v22.12.0).
-Node does not supply `navigator.bluetooth`: use a compatible implementation
-through `options.bluetooth` to connect there. The parsers and mocks work in
-Node without Bluetooth. Browser applications can bundle the ESM entry points.
+The package is ESM and declares Node 24 or later for Node consumers. CommonJS
+code can `require()` it too, since Node 24
+[loads ESM through `require()`](https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require)
+by default. Node does not supply `navigator.bluetooth`: use a compatible
+implementation through `options.bluetooth` to connect there. The parsers and
+mocks work in Node without Bluetooth. Browser applications can bundle the ESM
+entry points.
 
 ## Quick start
 
@@ -480,7 +481,7 @@ For development, use the Node version in `.nvmrc` and the pnpm version pinned
 by the `packageManager` field in `package.json`. `nvm use` and Corepack read
 those files, so the steps below pick the right versions without naming them.
 These are the versions the local checks and the Release workflow use, separate
-from the package's Node 22 runtime minimum.
+from the package's Node 24 runtime minimum.
 
 ```sh
 nvm use

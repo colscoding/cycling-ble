@@ -6,6 +6,10 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Node 24 or later. The package is no longer tested on Node 22.
+
 ## [0.3.1] - 2026-12-25
 
 ### Fixed
