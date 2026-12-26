@@ -6,6 +6,8 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Changed
 
 - Requires Node 24 or later. The package is no longer tested on Node 22.
@@ -296,7 +298,8 @@ All notable changes to this package are recorded here. The format follows
 
 First release.
 
-[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/colscoding/cycling-ble/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/colscoding/cycling-ble/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/colscoding/cycling-ble/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/colscoding/cycling-ble/compare/v0.2.4...v0.3.0
 [0.2.4]: https://github.com/colscoding/cycling-ble/compare/v0.2.3...v0.2.4
